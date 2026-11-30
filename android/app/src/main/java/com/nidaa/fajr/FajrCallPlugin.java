@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -156,11 +157,19 @@ public class FajrCallPlugin extends Plugin {
 
         boolean dndAccessGranted = nm == null || nm.isNotificationPolicyAccessGranted();
 
+        boolean batteryOptimizationIgnored = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            batteryOptimizationIgnored =
+                pm == null || pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+        }
+
         JSObject ret = new JSObject();
         ret.put("notificationsGranted", notificationsGranted);
         ret.put("exactAlarmAllowed", exactAlarmAllowed);
         ret.put("fullScreenAllowed", fullScreenAllowed);
         ret.put("dndAccessGranted", dndAccessGranted);
+        ret.put("batteryOptimizationIgnored", batteryOptimizationIgnored);
         call.resolve(ret);
     }
 
@@ -226,6 +235,24 @@ public class FajrCallPlugin extends Plugin {
             Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(intent);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openBatteryOptimizationSettings(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + ctx.getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+        } catch (Exception e) {
+            Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(fallback);
         }
         call.resolve();
     }

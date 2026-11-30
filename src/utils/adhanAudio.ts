@@ -119,6 +119,8 @@ class AdhanAudioEngine {
   private activeOscillators: OscillatorNode[] = [];
 
   private adhanAudioEl: HTMLAudioElement | null = null;
+  private primedAudioEl: HTMLAudioElement | null = null;
+  private primedMuezzin: MuezzinId | null = null;
   private fadeTimer: number | null = null;
 
   private muted = false;
@@ -247,6 +249,48 @@ class AdhanAudioEngine {
     }, 3600);
   }
 
+  clearPrimed(): void {
+    if (this.primedAudioEl) {
+      try {
+        this.primedAudioEl.pause();
+        this.primedAudioEl.src = '';
+      } catch {
+        // Ignore cleanup errors
+      }
+      this.primedAudioEl = null;
+      this.primedMuezzin = null;
+    }
+  }
+
+  /**
+   * Unlocks audio playback synchronously during a user click so a delayed trigger
+   * (such as Fast-Fajr 10s test mode) is not blocked by browser autoplay policy.
+   */
+  primeForDelayedStart(muezzin: MuezzinId): void {
+    this.ensureContext();
+    this.clearPrimed();
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+
+    const profile = MUEZZIN_PROFILES[muezzin];
+    const audio = new Audio(profile.audioUrl);
+    audio.preload = 'auto';
+    audio.muted = true;
+    audio.volume = 0;
+    this.primedAudioEl = audio;
+    this.primedMuezzin = muezzin;
+
+    audio
+      .play()
+      .then(() => {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.muted = this.muted;
+      })
+      .catch(() => {
+        // Fallback will create a fresh Audio element on playback
+      });
+  }
+
   startAdhan(
     muezzin: MuezzinId,
     onPhrase?: (phraseIndex: number) => void,
@@ -256,8 +300,17 @@ class AdhanAudioEngine {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
 
     const profile = MUEZZIN_PROFILES[muezzin];
-    const audio = new Audio(profile.audioUrl);
-    audio.preload = 'auto';
+    let audio: HTMLAudioElement;
+    if (this.primedAudioEl && this.primedMuezzin === muezzin) {
+      audio = this.primedAudioEl;
+      this.primedAudioEl = null;
+      this.primedMuezzin = null;
+      audio.currentTime = 0;
+    } else {
+      this.clearPrimed();
+      audio = new Audio(profile.audioUrl);
+      audio.preload = 'auto';
+    }
     audio.muted = this.muted;
     this.adhanAudioEl = audio;
 

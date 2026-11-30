@@ -10,7 +10,7 @@ import {
   Clock,
   ChevronRight,
 } from 'lucide-react';
-import type { CallPhase, CallSettings, CityLocation } from '../types/fajr';
+import type { CallPhase, CallSettings, CityLocation, RingBehavior } from '../types/fajr';
 import { FAJR_ADHAN_PHRASES, MUEZZIN_PROFILES } from '../utils/adhanAudio';
 import { formatPrayerTime } from '../utils/prayerTimes';
 import { createWakeChallenge, verifyWakeChallenge, type WakeChallenge } from '../utils/callState';
@@ -18,6 +18,7 @@ import { createWakeChallenge, verifyWakeChallenge, type WakeChallenge } from '..
 interface IncomingCallOverlayProps {
   phase: CallPhase;
   settings: CallSettings;
+  activeRingBehavior?: RingBehavior;
   city: CityLocation;
   fajrTime: Date;
   now: Date;
@@ -39,6 +40,7 @@ interface IncomingCallOverlayProps {
 export function IncomingCallOverlay({
   phase,
   settings,
+  activeRingBehavior,
   city,
   fajrTime,
   now,
@@ -152,7 +154,7 @@ export function IncomingCallOverlay({
           {phase === 'ringing'
             ? isCallback
               ? 'Incoming Callback · Answer for Fajr Adhan'
-              : settings.ringBehavior === 'direct_adhan'
+              : (activeRingBehavior ?? settings.ringBehavior) === 'direct_adhan'
                 ? 'Incoming Call · Fajr Adhan Playing'
                 : 'Incoming Audio Call · Answer to hear Adhan'
             : 'Call Connected · Fajr Adhan'}

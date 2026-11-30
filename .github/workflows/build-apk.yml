@@ -48,8 +48,44 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK artifact
+      - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Nidaa-Fajr-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build Signed Production APK & App Bundle (AAB)
+        id: release_build
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release-keystore.jks"
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
+            ./gradlew assembleRelease bundleRelease --no-daemon
+            rm -f "$RUNNER_TEMP/release-keystore.jks"
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping signed release build: signing secrets not yet configured."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Signed Release APK artifact
+        if: steps.release_build.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nidaa-Fajr-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload Signed Release AAB (Google Play)
+        if: steps.release_build.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nidaa-Fajr-release-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab

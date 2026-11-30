@@ -1,4 +1,4 @@
-import { Volume2, ShieldCheck, PhoneIncoming, Smartphone } from 'lucide-react';
+import { Volume2, ShieldCheck, PhoneIncoming, Smartphone, BatteryCharging, Zap } from 'lucide-react';
 import type {
   AsrMethod,
   CalculationMethodId,
@@ -19,7 +19,10 @@ interface CallSettingsPanelProps {
   onPreviewMuezzin: (muezzin: MuezzinId) => void;
   onRequestLockScreenPermissions?: () => void;
   onRequestDndAccess?: () => void;
+  onOpenBatterySettings?: () => void;
   onSchedule10sLockTest?: () => void;
+  fastFajrSecondsLeft?: number | null;
+  onStartFastFajr?: () => void;
 }
 
 const OFFSET_OPTIONS = [
@@ -46,7 +49,10 @@ export function CallSettingsPanel({
   onPreviewMuezzin,
   onRequestLockScreenPermissions,
   onRequestDndAccess,
+  onOpenBatterySettings,
   onSchedule10sLockTest,
+  fastFajrSecondsLeft = null,
+  onStartFastFajr,
 }: CallSettingsPanelProps) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -235,6 +241,86 @@ export function CallSettingsPanel({
             </button>
           </div>
 
+          {onStartFastFajr && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
+              <div className="flex items-start gap-3">
+                <Zap className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-medium text-[#F4F6FA]">
+                    Fast-Fajr Audio Test (10s)
+                  </p>
+                  <p className="text-xs text-[#9BA5B7]">
+                    {fastFajrSecondsLeft !== null
+                      ? `Countdown active — Adhan call simulation will ring in ${fastFajrSecondsLeft}s.`
+                      : 'Simulates the Fajr Adhan call in 10 seconds for quick audio testing.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="fast-fajr-button"
+                onClick={onStartFastFajr}
+                className={`min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  fastFajrSecondsLeft !== null
+                    ? 'bg-[#E2A856] text-[#0B0F17] hover:bg-[#EBB669]'
+                    : 'border border-[#E2A856]/60 bg-[#E2A856]/12 text-[#E2A856] hover:bg-[#E2A856] hover:text-[#0B0F17]'
+                }`}
+              >
+                {fastFajrSecondsLeft !== null
+                  ? `Simulating in ${fastFajrSecondsLeft}s · Cancel`
+                  : 'Start Fast-Fajr (10s)'}
+              </button>
+            </div>
+          )}
+
+          <div
+            data-testid="power-saving-suggestion"
+            className="pt-4 space-y-3"
+          >
+            <div className="flex items-start gap-3">
+              <BatteryCharging
+                className={`h-4 w-4 mt-0.5 shrink-0 ${
+                  isAndroidNative && lockScreenStatus?.batteryOptimizationIgnored
+                    ? 'text-[#22C55E]'
+                    : 'text-[#E2A856]'
+                }`}
+                aria-hidden="true"
+              />
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium text-[#F4F6FA]">
+                  Power Saving &amp; Battery Optimization
+                </p>
+                {isAndroidNative && lockScreenStatus?.batteryOptimizationIgnored ? (
+                  <p className="text-xs text-[#9BA5B7] leading-relaxed">
+                    Unrestricted — battery optimization is disabled for Nidaa so Android will not kill the Fajr wake-up service overnight.
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-xs text-[#9BA5B7] leading-relaxed">
+                      Android Power Saving and Doze modes can terminate background alarms overnight. Set Nidaa to <strong className="font-semibold text-[#F4F6FA]">Unrestricted</strong> so Fajr calls ring reliably.
+                    </p>
+                    <p className="text-xs text-[#8893A8] leading-relaxed">
+                      On Android: <span className="text-[#CBD3E1]">Settings → Apps → Nidaa → App battery usage → Unrestricted</span> (and exclude Nidaa from Adaptive Battery or Sleeping Apps on Samsung/Xiaomi).
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+            {isAndroidNative &&
+              (!lockScreenStatus || !lockScreenStatus.batteryOptimizationIgnored) &&
+              onOpenBatterySettings && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={onOpenBatterySettings}
+                    className="min-h-[40px] rounded-xl border border-[#E2A856]/60 bg-[#E2A856]/12 px-3.5 py-2 text-xs font-semibold text-[#E2A856] hover:bg-[#E2A856] hover:text-[#0B0F17] transition-colors"
+                  >
+                    Disable Battery Optimization
+                  </button>
+                </div>
+              )}
+          </div>
+
           {isAndroidNative && (
             <div className="pt-4 space-y-3">
               <div className="flex items-start justify-between gap-3">
@@ -392,6 +478,9 @@ export function CallSettingsPanel({
                 </option>
               ))}
             </select>
+            <p className="text-xs text-[#8893A8]">
+              {CALCULATION_METHODS[settings.method].region}
+            </p>
           </div>
 
           <div className="space-y-2">

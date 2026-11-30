@@ -3,7 +3,8 @@ export type CalculationMethodId =
   | 'MWL'
   | 'UMM_AL_QURA'
   | 'EGYPTIAN'
-  | 'KARACHI';
+  | 'KARACHI'
+  | 'DUBAI_AWQAF';
 
 export type AsrMethod = 'SHAFI' | 'HANAFI';
 

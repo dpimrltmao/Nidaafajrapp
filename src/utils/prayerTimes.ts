@@ -13,6 +13,14 @@ export interface CalculationMethodConfig {
   fajrAngle: number;
   ishaAngle?: number;
   ishaMinutesAfterMaghrib?: number;
+  adjustments?: {
+    fajr?: number;
+    sunrise?: number;
+    dhuhr?: number;
+    asr?: number;
+    maghrib?: number;
+    isha?: number;
+  };
 }
 
 export const CALCULATION_METHODS: Record<CalculationMethodId, CalculationMethodConfig> = {
@@ -50,6 +58,21 @@ export const CALCULATION_METHODS: Record<CalculationMethodId, CalculationMethodC
     region: '18° Fajr / 18° Isha',
     fajrAngle: 18,
     ishaAngle: 18,
+  },
+  DUBAI_AWQAF: {
+    id: 'DUBAI_AWQAF',
+    label: 'Dubai Awqaf (IACAD / UAE)',
+    region: '18.2° Fajr / 18.2° Isha',
+    fajrAngle: 18.2,
+    ishaAngle: 18.2,
+    adjustments: {
+      fajr: 0,
+      sunrise: 3,
+      dhuhr: 3,
+      asr: 3,
+      maghrib: 3,
+      isha: 0,
+    },
   },
 };
 
@@ -242,24 +265,27 @@ export function calculatePrayerTimesForDate(
   // Base Julian date at local noon for iterative precision
   const jdMidnight = julianDate(year, month, day) - location.longitude / 360;
 
-  const dhuhrH = computeSolarNoonHours(jdMidnight + 0.5, location.longitude, tzOffset) + 1 / 60;
+  const solarNoonH = computeSolarNoonHours(jdMidnight + 0.5, location.longitude, tzOffset);
+  const dhuhrH = solarNoonH + (method.adjustments?.dhuhr ?? 1) / 60;
   const sunriseHa = computeHourAngleHours(jdMidnight + 0.25, location.latitude, 0.833) ?? 6;
   const sunsetHa = computeHourAngleHours(jdMidnight + 0.75, location.latitude, 0.833) ?? 6;
 
-  const sunriseH = dhuhrH - 1 / 60 - sunriseHa;
-  const maghribH = dhuhrH - 1 / 60 + sunsetHa;
+  const sunriseH = solarNoonH - sunriseHa + (method.adjustments?.sunrise ?? 0) / 60;
+  const maghribH = solarNoonH + sunsetHa + (method.adjustments?.maghrib ?? 0) / 60;
 
   // High-latitude fallback: 1/7th of night when solar depression isn't reached
   const nightDuration = 24 - (maghribH - sunriseH);
 
   const fajrHa = computeHourAngleHours(jdMidnight + 0.2, location.latitude, method.fajrAngle);
   const fajrH =
-    fajrHa !== null
-      ? dhuhrH - 1 / 60 - fajrHa
-      : sunriseH - nightDuration / 7;
+    (fajrHa !== null ? solarNoonH - fajrHa : sunriseH - nightDuration / 7) +
+    (method.adjustments?.fajr ?? 0) / 60;
 
   const shadowFactor = asrMethod === 'HANAFI' ? 2 : 1;
-  const asrH = dhuhrH - 1 / 60 + computeAsrHourAngleHours(jdMidnight + 0.65, location.latitude, shadowFactor);
+  const asrH =
+    solarNoonH +
+    computeAsrHourAngleHours(jdMidnight + 0.65, location.latitude, shadowFactor) +
+    (method.adjustments?.asr ?? 0) / 60;
 
   let ishaH: number;
   if (method.ishaMinutesAfterMaghrib !== undefined) {
@@ -268,9 +294,8 @@ export function calculatePrayerTimesForDate(
     const ishaAngle = method.ishaAngle ?? 17;
     const ishaHa = computeHourAngleHours(jdMidnight + 0.8, location.latitude, ishaAngle);
     ishaH =
-      ishaHa !== null
-        ? dhuhrH - 1 / 60 + ishaHa
-        : maghribH + nightDuration / 7;
+      (ishaHa !== null ? solarNoonH + ishaHa : maghribH + nightDuration / 7) +
+      (method.adjustments?.isha ?? 0) / 60;
   }
 
   return {

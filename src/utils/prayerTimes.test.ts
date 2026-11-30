@@ -71,3 +71,19 @@ test('formatCountdown formats HH:MM:SS cleanly', () => {
   assert.equal(formatCountdown(0), '00:00:00');
   assert.equal(formatCountdown((5 * 3600 + 9 * 60 + 4) * 1000), '05:09:04');
 });
+
+test('calculates Dubai Awqaf (IACAD) prayer times with 18.2° Fajr/Isha and UAE adjustments', () => {
+  const dubai = GLOBAL_CITIES.find((c) => c.id === 'dubai')!;
+  const date = new Date('2026-11-30T10:00:00Z');
+  const times = calculatePrayerTimesForDate(date, dubai, 'DUBAI_AWQAF', 'SHAFI');
+  const fajrLocal = getLocalDateParts(times.fajr, dubai.timeZone);
+  const maghribLocal = getLocalDateParts(times.maghrib, dubai.timeZone);
+
+  assert.equal(times.dateKey, '2026-11-30');
+  assert.ok(times.fajr < times.sunrise && times.sunrise < times.dhuhr);
+  assert.ok(times.dhuhr < times.asr && times.asr < times.maghrib && times.maghrib < times.isha);
+  // Late November in Dubai (UTC+4): Fajr around 5:20-5:35 AM, Maghrib around 5:25-5:40 PM
+  assert.equal(fajrLocal.hour, 5);
+  assert.ok(fajrLocal.minute >= 15 && fajrLocal.minute <= 40, `Unexpected Dubai Fajr minute ${fajrLocal.minute}`);
+  assert.equal(maghribLocal.hour, 17);
+});

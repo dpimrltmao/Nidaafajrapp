@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
-import type { CallPhase, CallSettings, CityLocation, MuezzinId, WakeLogEntry } from './types/fajr';
+import type { CallPhase, CallSettings, CityLocation, MuezzinId, RingBehavior, WakeLogEntry } from './types/fajr';
 import {
   calculatePrayerTimesForDate,
   formatPrayerTime,
@@ -24,6 +24,7 @@ import {
   consumePendingNativeTrigger,
   getNativeLockScreenStatus,
   isNativeAndroid,
+  openNativeBatterySettings,
   requestNativeDndAccess,
   requestNativeLockScreenPermissions,
   scheduleNativeFajrCall,
@@ -60,6 +61,9 @@ export default function App() {
   const [previewingMuezzin, setPreviewingMuezzin] = useState<MuezzinId | null>(null);
   const [wakeBanner, setWakeBanner] = useState<string | null>(null);
   const [lockScreenStatus, setLockScreenStatus] = useState<LockScreenStatus | null>(null);
+  const [fastFajrEndsAt, setFastFajrEndsAt] = useState<number | null>(null);
+  const [fastFajrSecondsLeft, setFastFajrSecondsLeft] = useState<number | null>(null);
+  const [activeRingBehavior, setActiveRingBehavior] = useState<RingBehavior | undefined>(undefined);
 
   const lastTriggeredMinuteRef = useRef<string | null>(null);
   const nativeServiceActiveRef = useRef(false);
@@ -97,18 +101,20 @@ export default function App() {
   // Sync exact Android AlarmManager schedule for locked-screen wake-ups
   useEffect(() => {
     if (!androidNative) return;
-    const targetMs = snoozeUntil
-      ? snoozeUntil.getTime()
-      : settings.armed
-        ? nextCall.callTime.getTime()
-        : null;
+    const targetMs = fastFajrEndsAt
+      ? fastFajrEndsAt
+      : snoozeUntil
+        ? snoozeUntil.getTime()
+        : settings.armed
+          ? nextCall.callTime.getTime()
+          : null;
 
     if (targetMs && targetMs > Date.now()) {
       scheduleNativeFajrCall({
         triggerAtMs: targetMs,
         callerName: settings.callerName || 'Fajr Wake Call',
         callerSubtitle: settings.callerSubtitle,
-        ringBehavior: settings.ringBehavior,
+        ringBehavior: fastFajrEndsAt ? 'direct_adhan' : settings.ringBehavior,
         muezzin: settings.muezzin,
         isCallback: Boolean(snoozeUntil),
       }).catch(() => {});
@@ -117,6 +123,7 @@ export default function App() {
     }
   }, [
     androidNative,
+    fastFajrEndsAt,
     settings.armed,
     settings.callerName,
     settings.callerSubtitle,
@@ -127,7 +134,7 @@ export default function App() {
   ]);
 
   const startIncomingCall = useCallback(
-    (asCallback = false, fromNativeAlarm = false) => {
+    (asCallback = false, fromNativeAlarm = false, ringOverride?: RingBehavior) => {
       setPreviewingMuezzin(null);
       setIsMuted(false);
       setIsSpeakerphone(true);
@@ -135,6 +142,9 @@ export default function App() {
       setCallSeconds(0);
       setIsCallbackCall(asCallback);
       setSnoozeUntil(null);
+      setFastFajrEndsAt(null);
+      setFastFajrSecondsLeft(null);
+      setActiveRingBehavior(ringOverride ?? settings.ringBehavior);
       setCallPhase('ringing');
       nativeServiceActiveRef.current = fromNativeAlarm;
 
@@ -148,13 +158,34 @@ export default function App() {
             // Ignore unsupported vibration
           }
         }
-        adhanAudio.startRinging(settings.ringBehavior, settings.muezzin, (idx) => {
+        adhanAudio.startRinging(ringOverride ?? settings.ringBehavior, settings.muezzin, (idx) => {
           setActivePhraseIndex(idx);
         });
       }
     },
     [settings.ringBehavior, settings.muezzin]
   );
+
+  // Fast-Fajr 10-second Adhan simulation countdown
+  useEffect(() => {
+    if (fastFajrEndsAt === null) return;
+
+    const tick = () => {
+      const remainingMs = fastFajrEndsAt - Date.now();
+      if (remainingMs <= 0) {
+        setFastFajrEndsAt(null);
+        setFastFajrSecondsLeft(null);
+        setWakeBanner(null);
+        startIncomingCall(false, false, 'direct_adhan');
+        return;
+      }
+      setFastFajrSecondsLeft(Math.ceil(remainingMs / 1000));
+    };
+
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [fastFajrEndsAt, startIncomingCall]);
 
   // Listen for native Android lock-screen wake triggers & check cold-start trigger
   useEffect(() => {
@@ -395,6 +426,27 @@ export default function App() {
     setLockScreenStatus(updated);
   };
 
+  const handleOpenBatterySettings = async () => {
+    await openNativeBatterySettings();
+    const updated = await getNativeLockScreenStatus();
+    setLockScreenStatus(updated);
+  };
+
+  const handleStartFastFajr = () => {
+    if (fastFajrEndsAt !== null) {
+      setFastFajrEndsAt(null);
+      setFastFajrSecondsLeft(null);
+      adhanAudio.clearPrimed();
+      setWakeBanner(null);
+      return;
+    }
+    adhanAudio.primeForDelayedStart(settings.muezzin);
+    const target = Date.now() + 10_000;
+    setFastFajrEndsAt(target);
+    setFastFajrSecondsLeft(10);
+    setWakeBanner('Fast-Fajr test mode active — simulating Adhan call in 10 seconds.');
+  };
+
   const handleSchedule10sLockTest = async () => {
     const target = Date.now() + 10_000;
     await scheduleNativeFajrCall({
@@ -471,7 +523,10 @@ export default function App() {
           onPreviewMuezzin={handlePreviewMuezzin}
           onRequestLockScreenPermissions={handleRequestPermissions}
           onRequestDndAccess={handleRequestDndAccess}
+          onOpenBatterySettings={handleOpenBatterySettings}
           onSchedule10sLockTest={handleSchedule10sLockTest}
+          fastFajrSecondsLeft={fastFajrSecondsLeft}
+          onStartFastFajr={handleStartFastFajr}
         />
 
         {/* 7-Day Fajr Consistency */}
@@ -499,6 +554,7 @@ export default function App() {
       <IncomingCallOverlay
         phase={callPhase}
         settings={settings}
+        activeRingBehavior={activeRingBehavior}
         city={city}
         fajrTime={todayTimes.fajr}
         now={now}

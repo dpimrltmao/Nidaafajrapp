@@ -7,6 +7,7 @@ export interface LockScreenStatus {
   exactAlarmAllowed: boolean;
   fullScreenAllowed: boolean;
   dndAccessGranted: boolean;
+  batteryOptimizationIgnored: boolean;
 }
 
 interface FajrCallPluginInterface {
@@ -27,6 +28,7 @@ interface FajrCallPluginInterface {
   getLockScreenStatus(): Promise<LockScreenStatus>;
   requestLockScreenPermissions(): Promise<void>;
   requestDndAccess(): Promise<void>;
+  openBatteryOptimizationSettings(): Promise<void>;
   addListener(
     eventName: 'fajrCallTriggered',
     listenerFunc: (data: { answerImmediately?: boolean; muezzin?: MuezzinId }) => void
@@ -113,4 +115,9 @@ export async function requestNativeLockScreenPermissions(): Promise<void> {
 export async function requestNativeDndAccess(): Promise<void> {
   if (!isNativeAndroid()) return;
   await FajrCall.requestDndAccess();
+}
+
+export async function openNativeBatterySettings(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  await FajrCall.openBatteryOptimizationSettings();
 }
