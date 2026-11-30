@@ -3,11 +3,21 @@ package com.nidaa.fajr;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.PowerManager;
 import androidx.core.content.ContextCompat;
 
 public class FajrAlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        if (pm != null) {
+            PowerManager.WakeLock wl = pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "NidaaFajr::ReceiverWakeLock"
+            );
+            wl.acquire(15_000L);
+        }
+
         FajrAlarmStorage.setPendingTrigger(context, true);
 
         Intent serviceIntent = new Intent(context, FajrCallService.class);
@@ -41,6 +51,8 @@ public class FajrAlarmReceiver extends BroadcastReceiver {
             intent.getBooleanExtra("isCallback", FajrAlarmStorage.getIsCallback(context))
         );
 
-        ContextCompat.startForegroundService(context, serviceIntent);
+        try {
+            ContextCompat.startForegroundService(context, serviceIntent);
+        } catch (Exception ignored) {}
     }
 }

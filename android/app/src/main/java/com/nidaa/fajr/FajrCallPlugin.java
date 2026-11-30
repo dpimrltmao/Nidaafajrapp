@@ -28,10 +28,11 @@ public class FajrCallPlugin extends Plugin {
         activeInstance = this;
     }
 
-    public static void emitCallTriggered(boolean answerImmediately, String muezzin) {
+    public static void emitCallTriggered(boolean answerImmediately, String muezzin, boolean isCallback) {
         if (activeInstance != null) {
             JSObject data = new JSObject();
             data.put("answerImmediately", answerImmediately);
+            data.put("isCallback", isCallback);
             if (muezzin != null) {
                 data.put("muezzin", muezzin);
             }
@@ -74,6 +75,28 @@ public class FajrCallPlugin extends Plugin {
     @PluginMethod
     public void cancelCall(PluginCall call) {
         FajrAlarmStorage.cancelExactAlarm(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void triggerCallNow(PluginCall call) {
+        Context ctx = getContext();
+        String callerName = call.getString("callerName", FajrAlarmStorage.getCallerName(ctx));
+        String callerSubtitle = call.getString("callerSubtitle", FajrAlarmStorage.getCallerSubtitle(ctx));
+        String ringBehavior = call.getString("ringBehavior", FajrAlarmStorage.getRingBehavior(ctx));
+        String muezzin = call.getString("muezzin", FajrAlarmStorage.getMuezzin(ctx));
+        boolean isCallback = Boolean.TRUE.equals(call.getBoolean("isCallback", false));
+
+        Intent intent = new Intent(ctx, FajrCallService.class);
+        intent.setAction(FajrCallService.ACTION_START_CALL);
+        intent.putExtra("callerName", callerName);
+        intent.putExtra("callerSubtitle", callerSubtitle);
+        intent.putExtra("ringBehavior", ringBehavior);
+        intent.putExtra("muezzin", muezzin);
+        intent.putExtra("isCallback", isCallback);
+        try {
+            ContextCompat.startForegroundService(ctx, intent);
+        } catch (Exception ignored) {}
         call.resolve();
     }
 
@@ -193,12 +216,13 @@ public class FajrCallPlugin extends Plugin {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             if (nm != null && !nm.canUseFullScreenIntent()) {
-                Intent intent = new Intent(
-                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                    Uri.parse("package:" + ctx.getPackageName())
+                openSettingsSafe(
+                    ctx,
+                    new Intent(
+                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.parse("package:" + ctx.getPackageName())
+                    )
                 );
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(intent);
                 call.resolve();
                 return;
             }
@@ -207,21 +231,20 @@ public class FajrCallPlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
             if (am != null && !am.canScheduleExactAlarms()) {
-                Intent intent = new Intent(
-                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                    Uri.parse("package:" + ctx.getPackageName())
+                openSettingsSafe(
+                    ctx,
+                    new Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:" + ctx.getPackageName())
+                    )
                 );
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(intent);
                 call.resolve();
                 return;
             }
         }
 
         if (nm != null && !nm.isNotificationPolicyAccessGranted()) {
-            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(intent);
+            openSettingsSafe(ctx, new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
         }
 
         call.resolve();
@@ -232,11 +255,25 @@ public class FajrCallPlugin extends Plugin {
         Context ctx = getContext();
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         if (nm != null && !nm.isNotificationPolicyAccessGranted()) {
-            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            ctx.startActivity(intent);
+            openSettingsSafe(ctx, new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
         }
         call.resolve();
+    }
+
+    private void openSettingsSafe(Context ctx, Intent primaryIntent) {
+        try {
+            primaryIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(primaryIntent);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + ctx.getPackageName())
+                );
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(fallback);
+            } catch (Exception ignored) {}
+        }
     }
 
     @PluginMethod

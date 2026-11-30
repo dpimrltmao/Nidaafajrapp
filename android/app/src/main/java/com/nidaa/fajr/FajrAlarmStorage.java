@@ -43,7 +43,7 @@ public final class FajrAlarmStorage {
             .putString(KEY_RING_BEHAVIOR, ringBehavior)
             .putString(KEY_MUEZZIN, muezzin)
             .putBoolean(KEY_IS_CALLBACK, isCallback)
-            .apply();
+            .commit();
     }
 
     public static void clearScheduled(Context context) {
@@ -75,13 +75,13 @@ public final class FajrAlarmStorage {
     }
 
     public static void setPendingTrigger(Context context, boolean pending) {
-        prefs(context).edit().putBoolean(KEY_PENDING_TRIGGER, pending).apply();
+        prefs(context).edit().putBoolean(KEY_PENDING_TRIGGER, pending).commit();
     }
 
     public static boolean consumePendingTrigger(Context context) {
         boolean pending = prefs(context).getBoolean(KEY_PENDING_TRIGGER, false);
         if (pending) {
-            prefs(context).edit().putBoolean(KEY_PENDING_TRIGGER, false).apply();
+            prefs(context).edit().putBoolean(KEY_PENDING_TRIGGER, false).commit();
         }
         return pending;
     }
@@ -118,8 +118,18 @@ public final class FajrAlarmStorage {
         );
 
         // setAlarmClock wakes locked devices out of Doze mode reliably
-        AlarmManager.AlarmClockInfo clockInfo = new AlarmManager.AlarmClockInfo(triggerAtMs, showPi);
-        alarmManager.setAlarmClock(clockInfo, alarmPi);
+        try {
+            AlarmManager.AlarmClockInfo clockInfo = new AlarmManager.AlarmClockInfo(triggerAtMs, showPi);
+            alarmManager.setAlarmClock(clockInfo, alarmPi);
+        } catch (SecurityException se) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, alarmPi);
+                } else {
+                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, alarmPi);
+                }
+            } catch (Exception ignored) {}
+        }
     }
 
     public static void cancelExactAlarm(Context context) {

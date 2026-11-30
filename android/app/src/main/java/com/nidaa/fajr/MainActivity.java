@@ -31,8 +31,12 @@ public class MainActivity extends BridgeActivity {
         applyLockScreenFlags();
 
         boolean answerImmediately = intent.getBooleanExtra(FajrCallService.EXTRA_ANSWER_IMMEDIATELY, false);
+        if (answerImmediately) {
+            FajrAlarmStorage.consumePendingTrigger(this);
+        }
         String muezzin = intent.getStringExtra("muezzin");
-        FajrCallPlugin.emitCallTriggered(answerImmediately, muezzin);
+        boolean isCallback = intent.getBooleanExtra("isCallback", false);
+        FajrCallPlugin.emitCallTriggered(answerImmediately, muezzin, isCallback);
     }
 
     private void applyLockScreenFlags() {

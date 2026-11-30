@@ -20,6 +20,13 @@ interface FajrCallPluginInterface {
     isCallback: boolean;
   }): Promise<{ scheduled: boolean; triggerAtMs: number }>;
   cancelCall(): Promise<void>;
+  triggerCallNow(options: {
+    callerName: string;
+    callerSubtitle: string;
+    ringBehavior: RingBehavior;
+    muezzin: MuezzinId;
+    isCallback: boolean;
+  }): Promise<void>;
   answerCall(options: { muezzin: MuezzinId }): Promise<void>;
   stopCall(): Promise<void>;
   setMuted(options: { muted: boolean }): Promise<void>;
@@ -31,7 +38,7 @@ interface FajrCallPluginInterface {
   openBatteryOptimizationSettings(): Promise<void>;
   addListener(
     eventName: 'fajrCallTriggered',
-    listenerFunc: (data: { answerImmediately?: boolean; muezzin?: MuezzinId }) => void
+    listenerFunc: (data: { answerImmediately?: boolean; muezzin?: MuezzinId; isCallback?: boolean }) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -56,6 +63,17 @@ export async function scheduleNativeFajrCall(options: {
 export async function cancelNativeFajrCall(): Promise<void> {
   if (!isNativeAndroid()) return;
   await FajrCall.cancelCall();
+}
+
+export async function triggerNativeFajrCallNow(options: {
+  callerName: string;
+  callerSubtitle: string;
+  ringBehavior: RingBehavior;
+  muezzin: MuezzinId;
+  isCallback: boolean;
+}): Promise<void> {
+  if (!isNativeAndroid()) return;
+  await FajrCall.triggerCallNow(options);
 }
 
 export async function answerNativeFajrCall(muezzin: MuezzinId): Promise<void> {
@@ -89,7 +107,7 @@ export async function consumePendingNativeTrigger(): Promise<boolean> {
 }
 
 export async function addNativeCallListener(
-  cb: (data: { answerImmediately?: boolean; muezzin?: MuezzinId }) => void
+  cb: (data: { answerImmediately?: boolean; muezzin?: MuezzinId; isCallback?: boolean }) => void
 ): Promise<(() => void) | null> {
   if (!isNativeAndroid()) return null;
   const handle = await FajrCall.addListener('fajrCallTriggered', cb);

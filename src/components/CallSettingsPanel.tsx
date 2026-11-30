@@ -20,7 +20,6 @@ interface CallSettingsPanelProps {
   onRequestLockScreenPermissions?: () => void;
   onRequestDndAccess?: () => void;
   onOpenBatterySettings?: () => void;
-  onSchedule10sLockTest?: () => void;
   fastFajrSecondsLeft?: number | null;
   onStartFastFajr?: () => void;
 }
@@ -50,7 +49,6 @@ export function CallSettingsPanel({
   onRequestLockScreenPermissions,
   onRequestDndAccess,
   onOpenBatterySettings,
-  onSchedule10sLockTest,
   fastFajrSecondsLeft = null,
   onStartFastFajr,
 }: CallSettingsPanelProps) {
@@ -247,12 +245,12 @@ export function CallSettingsPanel({
                 <Zap className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
                 <div>
                   <p className="text-sm font-medium text-[#F4F6FA]">
-                    Fast-Fajr Audio Test (10s)
+                    Fast-Fajr Incoming Call Test (10s)
                   </p>
                   <p className="text-xs text-[#9BA5B7]">
                     {fastFajrSecondsLeft !== null
-                      ? `Countdown active — Adhan call simulation will ring in ${fastFajrSecondsLeft}s.`
-                      : 'Simulates the Fajr Adhan call in 10 seconds for quick audio testing.'}
+                      ? `Countdown active — incoming Fajr call will ring in ${fastFajrSecondsLeft}s.`
+                      : 'Rings a real incoming Fajr wake-up call in 10s (and plays Adhan when you answer). Lock your screen on Android during the countdown to test wake-up.'}
                   </p>
                 </div>
               </div>
@@ -267,7 +265,7 @@ export function CallSettingsPanel({
                 }`}
               >
                 {fastFajrSecondsLeft !== null
-                  ? `Simulating in ${fastFajrSecondsLeft}s · Cancel`
+                  ? `Incoming Call in ${fastFajrSecondsLeft}s · Cancel`
                   : 'Start Fast-Fajr (10s)'}
               </button>
             </div>
@@ -326,7 +324,7 @@ export function CallSettingsPanel({
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <Smartphone className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
-                  <div>
+                  <div className="space-y-2">
                     <p className="text-sm font-medium text-[#F4F6FA]">
                       Android Lock-Screen &amp; DND Bypass
                     </p>
@@ -336,9 +334,33 @@ export function CallSettingsPanel({
                       lockScreenStatus.exactAlarmAllowed &&
                       lockScreenStatus.fullScreenAllowed &&
                       lockScreenStatus.dndAccessGranted
-                        ? 'Ready — bypasses silent/DND mode, wakes locked screen, and rings at full volume'
-                        : 'Grant lock-screen & Do Not Disturb access so Fajr calls ring at full volume even on silent'}
+                        ? 'All permissions ready — wakes locked screen, bypasses silent/DND mode, and rings with your phone ringtone.'
+                        : 'Every item below must be Allowed so Android does not block the call over a locked screen:'}
                     </p>
+                    {lockScreenStatus && (
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs pt-0.5">
+                        {[
+                          { label: 'Notifications', ok: lockScreenStatus.notificationsGranted },
+                          { label: 'Full-screen lock-screen', ok: lockScreenStatus.fullScreenAllowed },
+                          { label: 'Exact alarms & reminders', ok: lockScreenStatus.exactAlarmAllowed },
+                          { label: 'Do Not Disturb bypass', ok: lockScreenStatus.dndAccessGranted },
+                        ].map((perm) => (
+                          <li
+                            key={perm.label}
+                            className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 ${
+                              perm.ok
+                                ? 'border-[#22C55E]/25 bg-[#22C55E]/8 text-[#BBF7D0]'
+                                : 'border-[#E2A856]/35 bg-[#E2A856]/10 text-[#FDE68A]'
+                            }`}
+                          >
+                            <span>{perm.label}</span>
+                            <span className="font-mono text-[11px] font-semibold">
+                              {perm.ok ? 'Allowed' : 'Needed'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 </div>
               </div>
@@ -353,7 +375,7 @@ export function CallSettingsPanel({
                       onClick={onRequestLockScreenPermissions}
                       className="min-h-[40px] rounded-xl bg-[#E2A856] px-3.5 py-2 text-xs font-semibold text-[#0B0F17] hover:bg-[#EBB669] transition-colors"
                     >
-                      Grant Lock-Screen Permissions
+                      Grant Next Missing Permission
                     </button>
                   )}
                 {lockScreenStatus &&
@@ -367,15 +389,6 @@ export function CallSettingsPanel({
                       Allow Do Not Disturb Bypass
                     </button>
                   )}
-                {onSchedule10sLockTest && (
-                  <button
-                    type="button"
-                    onClick={onSchedule10sLockTest}
-                    className="min-h-[40px] rounded-xl border border-white/15 bg-[#0B0F17] px-3.5 py-2 text-xs font-semibold text-[#F4F6FA] hover:border-[#E2A856] transition-colors"
-                  >
-                    Test Locked Screen in 10s
-                  </button>
-                )}
               </div>
             </div>
           )}

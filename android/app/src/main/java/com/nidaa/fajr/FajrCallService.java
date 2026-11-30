@@ -13,10 +13,13 @@ import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -38,7 +41,9 @@ public class FajrCallService extends Service {
     private static final int NOTIFICATION_ID = 5140;
 
     private PowerManager.WakeLock wakeLock;
+    private PowerManager.WakeLock screenWakeLock;
     private MediaPlayer mediaPlayer;
+    private Ringtone systemRingtone;
     private Vibrator vibrator;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
@@ -46,6 +51,20 @@ public class FajrCallService extends Service {
     private String currentMuezzin = "makkah";
     private boolean isMuted = false;
     private boolean isSpeaker = true;
+    private boolean isRinging = false;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable ringWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (!isRinging) return;
+            if (systemRingtone != null && !systemRingtone.isPlaying()) {
+                try {
+                    systemRingtone.play();
+                } catch (Exception ignored) {}
+            }
+            mainHandler.postDelayed(this, 1000L);
+        }
+    };
 
     private int originalAlarmVolume = -1;
     private int originalInterruptionFilter = -1;
@@ -80,6 +99,7 @@ public class FajrCallService extends Service {
             }
             stopVibration();
             ensureBypassDndAndFullAlarmVolume();
+            updateNotificationForConnectedCall();
             playAdhanAudio(currentMuezzin);
             return START_STICKY;
         }
@@ -96,10 +116,7 @@ public class FajrCallService extends Service {
             return START_STICKY;
         }
 
-        // ACTION_START_CALL: Wake screen + bypass DND/silent + launch Full-Screen Intent
-        acquireWakeLock();
-        ensureBypassDndAndFullAlarmVolume();
-
+        // ACTION_START_CALL: Promote to foreground immediately, then wake screen & play ringtone/Adhan
         String callerName = intent.getStringExtra("callerName");
         if (callerName == null) callerName = FajrAlarmStorage.getCallerName(this);
 
@@ -112,22 +129,31 @@ public class FajrCallService extends Service {
         String muezzin = intent.getStringExtra("muezzin");
         if (muezzin != null) currentMuezzin = muezzin;
 
-        Notification notification = buildIncomingCallNotification(callerName, callerSubtitle, currentMuezzin);
+        boolean isCallback = intent.getBooleanExtra("isCallback", FajrAlarmStorage.getIsCallback(this));
+
+        Notification notification = buildIncomingCallNotification(callerName, callerSubtitle, currentMuezzin, isCallback);
         int serviceType = 0;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType);
 
-        // Bring MainActivity directly over lock screen
-        Intent fullScreen = new Intent(this, MainActivity.class);
-        fullScreen.addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                | Intent.FLAG_ACTIVITY_CLEAR_TOP
-        );
-        fullScreen.putExtra(EXTRA_INCOMING_CALL, true);
-        startActivity(fullScreen);
+        acquireWakeLock();
+        ensureBypassDndAndFullAlarmVolume();
+
+        // Also attempt direct activity launch for devices that allow it alongside FullScreenIntent
+        try {
+            Intent fullScreen = new Intent(this, MainActivity.class);
+            fullScreen.addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
+            );
+            fullScreen.putExtra(EXTRA_INCOMING_CALL, true);
+            fullScreen.putExtra("muezzin", currentMuezzin);
+            fullScreen.putExtra("isCallback", isCallback);
+            startActivity(fullScreen);
+        } catch (Exception ignored) {}
 
         if ("direct_adhan".equals(ringBehavior)) {
             playAdhanAudio(currentMuezzin);
@@ -251,7 +277,8 @@ public class FajrCallService extends Service {
     private Notification buildIncomingCallNotification(
         String callerName,
         String callerSubtitle,
-        String muezzin
+        String muezzin,
+        boolean isCallback
     ) {
         int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -263,6 +290,8 @@ public class FajrCallService extends Service {
             Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
         );
         fullScreenIntent.putExtra(EXTRA_INCOMING_CALL, true);
+        fullScreenIntent.putExtra("muezzin", muezzin);
+        fullScreenIntent.putExtra("isCallback", isCallback);
         PendingIntent fullScreenPi = PendingIntent.getActivity(this, 6001, fullScreenIntent, piFlags);
 
         Intent answerIntent = new Intent(this, MainActivity.class);
@@ -270,6 +299,7 @@ public class FajrCallService extends Service {
         answerIntent.putExtra(EXTRA_INCOMING_CALL, true);
         answerIntent.putExtra(EXTRA_ANSWER_IMMEDIATELY, true);
         answerIntent.putExtra("muezzin", muezzin);
+        answerIntent.putExtra("isCallback", isCallback);
         PendingIntent answerPi = PendingIntent.getActivity(this, 6002, answerIntent, piFlags);
 
         Intent declineIntent = new Intent(this, FajrCallService.class);
@@ -281,7 +311,7 @@ public class FajrCallService extends Service {
             .setContentTitle(callerName)
             .setContentText(callerSubtitle + " · Tap to answer")
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -292,25 +322,78 @@ public class FajrCallService extends Service {
             .build();
     }
 
-    private void acquireWakeLock() {
-        if (wakeLock == null) {
-            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-            if (pm != null) {
-                wakeLock = pm.newWakeLock(
-                    PowerManager.PARTIAL_WAKE_LOCK,
-                    "NidaaFajr::IncomingCallWakeLock"
-                );
-            }
+    private void updateNotificationForConnectedCall() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm == null) return;
+
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            piFlags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        if (wakeLock != null && !wakeLock.isHeld()) {
+
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(this, 6004, openIntent, piFlags);
+
+        Intent endIntent = new Intent(this, FajrCallService.class);
+        endIntent.setAction(ACTION_STOP_CALL);
+        PendingIntent endPi = PendingIntent.getService(this, 6005, endIntent, piFlags);
+
+        Notification connected = new NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_call)
+            .setContentTitle(FajrAlarmStorage.getCallerName(this))
+            .setContentText("Connected · Fajr Adhan Playing")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(openPi)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "End Call", endPi)
+            .build();
+
+        nm.notify(NOTIFICATION_ID, connected);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void acquireWakeLock() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm == null) return;
+
+        if (wakeLock == null) {
+            wakeLock = pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "NidaaFajr::IncomingCallWakeLock"
+            );
+        }
+        if (!wakeLock.isHeld()) {
             wakeLock.acquire(10 * 60 * 1000L);
         }
+
+        try {
+            if (screenWakeLock == null) {
+                screenWakeLock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                        | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                        | PowerManager.ON_AFTER_RELEASE,
+                    "NidaaFajr::ScreenWakeLock"
+                );
+            }
+            if (!screenWakeLock.isHeld()) {
+                screenWakeLock.acquire(20_000L);
+            }
+        } catch (Exception ignored) {}
     }
 
     private void releaseWakeLock() {
         if (wakeLock != null && wakeLock.isHeld()) {
             try {
                 wakeLock.release();
+            } catch (Exception ignored) {}
+        }
+        if (screenWakeLock != null && screenWakeLock.isHeld()) {
+            try {
+                screenWakeLock.release();
             } catch (Exception ignored) {}
         }
     }
@@ -344,11 +427,43 @@ public class FajrCallService extends Service {
 
     private void playPhoneRingtone() {
         stopMediaPlayer();
-        try {
-            Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            if (ringtoneUri == null) {
-                ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        Uri ringtoneUri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE);
+        if (ringtoneUri == null) {
+            ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+        }
+        if (ringtoneUri == null) {
+            ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        }
+
+        // Prefer Android's system Ringtone player first so user-chosen custom/OEM ringtones always play cleanly
+        if (ringtoneUri != null) {
+            try {
+                Ringtone ringtone = RingtoneManager.getRingtone(this, ringtoneUri);
+                if (ringtone != null) {
+                    ringtone.setAudioAttributes(
+                        new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    );
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        ringtone.setLooping(true);
+                    }
+                    systemRingtone = ringtone;
+                    isRinging = true;
+                    applyVolume();
+                    ringtone.play();
+                    applyVolume();
+                    mainHandler.removeCallbacks(ringWatchdog);
+                    mainHandler.postDelayed(ringWatchdog, 1500L);
+                    return;
+                }
+            } catch (Exception ignored) {
+                stopSystemRingtone();
             }
+        }
+
+        try {
             mediaPlayer = new MediaPlayer();
             mediaPlayer.setAudioAttributes(
                 new AudioAttributes.Builder()
@@ -359,16 +474,18 @@ public class FajrCallService extends Service {
             mediaPlayer.setDataSource(this, ringtoneUri);
             mediaPlayer.setLooping(true);
             mediaPlayer.prepare();
+            isRinging = true;
             applyVolume();
             mediaPlayer.start();
         } catch (Exception e) {
-            // Fallback directly to Fajr Adhan if device has no ringtone URI
+            // Final fallback to Fajr Adhan if device has no accessible ringtone
             playAdhanAudio(currentMuezzin);
         }
     }
 
     private void playAdhanAudio(String muezzin) {
         stopMediaPlayer();
+        isRinging = false;
         int rawResId = R.raw.adhan_makkah;
         if ("madinah".equals(muezzin)) {
             rawResId = R.raw.adhan_madinah;
@@ -404,14 +521,34 @@ public class FajrCallService extends Service {
             } catch (SecurityException ignored) {}
         }
 
-        if (mediaPlayer == null) return;
         float vol = isMuted ? 0.0f : (isSpeaker ? 1.0f : 0.45f);
-        try {
-            mediaPlayer.setVolume(vol, vol);
-        } catch (Exception ignored) {}
+        if (systemRingtone != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                systemRingtone.setVolume(vol);
+            } catch (Exception ignored) {}
+        }
+        if (mediaPlayer != null) {
+            try {
+                mediaPlayer.setVolume(vol, vol);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void stopSystemRingtone() {
+        isRinging = false;
+        mainHandler.removeCallbacks(ringWatchdog);
+        if (systemRingtone != null) {
+            try {
+                if (systemRingtone.isPlaying()) {
+                    systemRingtone.stop();
+                }
+            } catch (Exception ignored) {}
+            systemRingtone = null;
+        }
     }
 
     private void stopMediaPlayer() {
+        stopSystemRingtone();
         if (mediaPlayer != null) {
             try {
                 if (mediaPlayer.isPlaying()) {
