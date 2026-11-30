@@ -82,7 +82,9 @@ public class FajrCallPlugin extends Plugin {
         Intent intent = new Intent(getContext(), FajrCallService.class);
         intent.setAction(FajrCallService.ACTION_ANSWER_CALL);
         intent.putExtra("muezzin", muezzin);
-        getContext().startService(intent);
+        try {
+            getContext().startService(intent);
+        } catch (IllegalStateException ignored) {}
         call.resolve();
     }
 
@@ -90,7 +92,9 @@ public class FajrCallPlugin extends Plugin {
     public void stopCall(PluginCall call) {
         Intent intent = new Intent(getContext(), FajrCallService.class);
         intent.setAction(FajrCallService.ACTION_STOP_CALL);
-        getContext().startService(intent);
+        try {
+            getContext().startService(intent);
+        } catch (IllegalStateException ignored) {}
         call.resolve();
     }
 
@@ -100,7 +104,9 @@ public class FajrCallPlugin extends Plugin {
         Intent intent = new Intent(getContext(), FajrCallService.class);
         intent.setAction(FajrCallService.ACTION_MUTE);
         intent.putExtra("muted", muted);
-        getContext().startService(intent);
+        try {
+            getContext().startService(intent);
+        } catch (IllegalStateException ignored) {}
         call.resolve();
     }
 
@@ -110,7 +116,9 @@ public class FajrCallPlugin extends Plugin {
         Intent intent = new Intent(getContext(), FajrCallService.class);
         intent.setAction(FajrCallService.ACTION_SPEAKER);
         intent.putExtra("speaker", speaker);
-        getContext().startService(intent);
+        try {
+            getContext().startService(intent);
+        } catch (IllegalStateException ignored) {}
         call.resolve();
     }
 
@@ -125,6 +133,8 @@ public class FajrCallPlugin extends Plugin {
     @PluginMethod
     public void getLockScreenStatus(PluginCall call) {
         Context ctx = getContext();
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+
         boolean notificationsGranted = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationsGranted = ContextCompat.checkSelfPermission(
@@ -141,20 +151,24 @@ public class FajrCallPlugin extends Plugin {
 
         boolean fullScreenAllowed = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             fullScreenAllowed = nm == null || nm.canUseFullScreenIntent();
         }
+
+        boolean dndAccessGranted = nm == null || nm.isNotificationPolicyAccessGranted();
 
         JSObject ret = new JSObject();
         ret.put("notificationsGranted", notificationsGranted);
         ret.put("exactAlarmAllowed", exactAlarmAllowed);
         ret.put("fullScreenAllowed", fullScreenAllowed);
+        ret.put("dndAccessGranted", dndAccessGranted);
         call.resolve(ret);
     }
 
     @PluginMethod
     public void requestLockScreenPermissions(PluginCall call) {
         Context ctx = getContext();
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -163,11 +177,12 @@ public class FajrCallPlugin extends Plugin {
                     new String[] { Manifest.permission.POST_NOTIFICATIONS },
                     REQ_NOTIFICATIONS
                 );
+                call.resolve();
+                return;
             }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm != null && !nm.canUseFullScreenIntent()) {
                 Intent intent = new Intent(
                     Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
@@ -175,6 +190,8 @@ public class FajrCallPlugin extends Plugin {
                 );
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 ctx.startActivity(intent);
+                call.resolve();
+                return;
             }
         }
 
@@ -187,9 +204,29 @@ public class FajrCallPlugin extends Plugin {
                 );
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 ctx.startActivity(intent);
+                call.resolve();
+                return;
             }
         }
 
+        if (nm != null && !nm.isNotificationPolicyAccessGranted()) {
+            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+        }
+
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void requestDndAccess(PluginCall call) {
+        Context ctx = getContext();
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        if (nm != null && !nm.isNotificationPolicyAccessGranted()) {
+            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+        }
         call.resolve();
     }
 }

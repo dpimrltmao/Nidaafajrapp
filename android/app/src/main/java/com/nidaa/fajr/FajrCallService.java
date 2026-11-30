@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.content.res.AssetFileDescriptor;
 import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.net.Uri;
@@ -32,19 +34,27 @@ public class FajrCallService extends Service {
     public static final String EXTRA_INCOMING_CALL = "incoming_fajr_call";
     public static final String EXTRA_ANSWER_IMMEDIATELY = "answer_immediately";
 
-    private static final String CHANNEL_ID = "nidaa_fajr_incoming_call_v1";
+    private static final String CHANNEL_ID = "nidaa_fajr_incoming_call_v2";
     private static final int NOTIFICATION_ID = 5140;
 
     private PowerManager.WakeLock wakeLock;
     private MediaPlayer mediaPlayer;
     private Vibrator vibrator;
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
+
     private String currentMuezzin = "makkah";
     private boolean isMuted = false;
     private boolean isSpeaker = true;
 
+    private int originalAlarmVolume = -1;
+    private int originalInterruptionFilter = -1;
+    private boolean didOverrideDnd = false;
+
     @Override
     public void onCreate() {
         super.onCreate();
+        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         createNotificationChannel();
     }
 
@@ -57,8 +67,7 @@ public class FajrCallService extends Service {
 
         String action = intent.getAction();
         if (ACTION_STOP_CALL.equals(action)) {
-            stopAudioAndVibration();
-            releaseWakeLock();
+            teardownCallResources();
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
@@ -70,6 +79,7 @@ public class FajrCallService extends Service {
                 currentMuezzin = muezzin;
             }
             stopVibration();
+            ensureBypassDndAndFullAlarmVolume();
             playAdhanAudio(currentMuezzin);
             return START_STICKY;
         }
@@ -86,8 +96,9 @@ public class FajrCallService extends Service {
             return START_STICKY;
         }
 
-        // ACTION_START_CALL: Wake screen + launch Full-Screen Intent + start audio
+        // ACTION_START_CALL: Wake screen + bypass DND/silent + launch Full-Screen Intent
         acquireWakeLock();
+        ensureBypassDndAndFullAlarmVolume();
 
         String callerName = intent.getStringExtra("callerName");
         if (callerName == null) callerName = FajrAlarmStorage.getCallerName(this);
@@ -128,6 +139,95 @@ public class FajrCallService extends Service {
         return START_STICKY;
     }
 
+    private void ensureBypassDndAndFullAlarmVolume() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null && nm.isNotificationPolicyAccessGranted()) {
+            try {
+                int currentFilter = nm.getCurrentInterruptionFilter();
+                if (currentFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                    if (originalInterruptionFilter == -1) {
+                        originalInterruptionFilter = currentFilter;
+                    }
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL);
+                    didOverrideDnd = true;
+                }
+            } catch (SecurityException ignored) {}
+        }
+
+        if (audioManager != null) {
+            requestAlarmAudioFocus();
+            try {
+                if (originalAlarmVolume == -1) {
+                    originalAlarmVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM);
+                }
+                int maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+                if (!isMuted && isSpeaker) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVol, 0);
+                }
+            } catch (SecurityException ignored) {}
+        }
+    }
+
+    private void restoreDndAndAlarmVolume() {
+        abandonAlarmAudioFocus();
+
+        if (audioManager != null && originalAlarmVolume >= 0) {
+            try {
+                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, originalAlarmVolume, 0);
+            } catch (SecurityException ignored) {}
+            originalAlarmVolume = -1;
+        }
+
+        if (didOverrideDnd && originalInterruptionFilter != -1) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null && nm.isNotificationPolicyAccessGranted()) {
+                try {
+                    nm.setInterruptionFilter(originalInterruptionFilter);
+                } catch (SecurityException ignored) {}
+            }
+            didOverrideDnd = false;
+            originalInterruptionFilter = -1;
+        }
+    }
+
+    private void requestAlarmAudioFocus() {
+        if (audioManager == null) return;
+        AudioAttributes attrs = new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequest == null) {
+                audioFocusRequest = new AudioFocusRequest.Builder(
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+                )
+                    .setAudioAttributes(attrs)
+                    .setWillPauseWhenDucked(false)
+                    .build();
+            }
+            audioManager.requestAudioFocus(audioFocusRequest);
+        } else {
+            audioManager.requestAudioFocus(
+                null,
+                AudioManager.STREAM_ALARM,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+            );
+        }
+    }
+
+    private void abandonAlarmAudioFocus() {
+        if (audioManager == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
+                audioFocusRequest = null;
+            }
+        } else {
+            audioManager.abandonAudioFocus(null);
+        }
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
@@ -135,7 +235,7 @@ public class FajrCallService extends Service {
                 "Fajr Incoming Wake Call",
                 NotificationManager.IMPORTANCE_HIGH
             );
-            channel.setDescription("Full-screen incoming Fajr call alerts over lock screen");
+            channel.setDescription("Full-screen incoming Fajr call alerts over lock screen and Do Not Disturb");
             channel.setBypassDnd(true);
             channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             channel.enableVibration(true);
@@ -296,6 +396,14 @@ public class FajrCallService extends Service {
     }
 
     private void applyVolume() {
+        if (audioManager != null) {
+            try {
+                int maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+                int targetStreamVol = isMuted ? 0 : (isSpeaker ? maxVol : Math.max(1, maxVol / 2));
+                audioManager.setStreamVolume(AudioManager.STREAM_ALARM, targetStreamVol, 0);
+            } catch (SecurityException ignored) {}
+        }
+
         if (mediaPlayer == null) return;
         float vol = isMuted ? 0.0f : (isSpeaker ? 1.0f : 0.45f);
         try {
@@ -315,15 +423,16 @@ public class FajrCallService extends Service {
         }
     }
 
-    private void stopAudioAndVibration() {
+    private void teardownCallResources() {
         stopMediaPlayer();
         stopVibration();
+        restoreDndAndAlarmVolume();
+        releaseWakeLock();
     }
 
     @Override
     public void onDestroy() {
-        stopAudioAndVibration();
-        releaseWakeLock();
+        teardownCallResources();
         super.onDestroy();
     }
 

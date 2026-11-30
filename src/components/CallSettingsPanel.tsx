@@ -18,6 +18,7 @@ interface CallSettingsPanelProps {
   onUpdateSettings: (patch: Partial<CallSettings>) => void;
   onPreviewMuezzin: (muezzin: MuezzinId) => void;
   onRequestLockScreenPermissions?: () => void;
+  onRequestDndAccess?: () => void;
   onSchedule10sLockTest?: () => void;
 }
 
@@ -44,6 +45,7 @@ export function CallSettingsPanel({
   onUpdateSettings,
   onPreviewMuezzin,
   onRequestLockScreenPermissions,
+  onRequestDndAccess,
   onSchedule10sLockTest,
 }: CallSettingsPanelProps) {
   return (
@@ -240,15 +242,16 @@ export function CallSettingsPanel({
                   <Smartphone className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
                   <div>
                     <p className="text-sm font-medium text-[#F4F6FA]">
-                      Android Lock-Screen Alarm
+                      Android Lock-Screen &amp; DND Bypass
                     </p>
                     <p className="text-xs text-[#9BA5B7]">
                       {lockScreenStatus &&
                       lockScreenStatus.notificationsGranted &&
                       lockScreenStatus.exactAlarmAllowed &&
-                      lockScreenStatus.fullScreenAllowed
-                        ? 'Ready — wakes locked screen and plays Adhan at Fajr'
-                        : 'Enable notifications, exact alarms, and full-screen calls to wake over lock screen'}
+                      lockScreenStatus.fullScreenAllowed &&
+                      lockScreenStatus.dndAccessGranted
+                        ? 'Ready — bypasses silent/DND mode, wakes locked screen, and rings at full volume'
+                        : 'Grant lock-screen & Do Not Disturb access so Fajr calls ring at full volume even on silent'}
                     </p>
                   </div>
                 </div>
@@ -265,6 +268,17 @@ export function CallSettingsPanel({
                       className="min-h-[40px] rounded-xl bg-[#E2A856] px-3.5 py-2 text-xs font-semibold text-[#0B0F17] hover:bg-[#EBB669] transition-colors"
                     >
                       Grant Lock-Screen Permissions
+                    </button>
+                  )}
+                {lockScreenStatus &&
+                  !lockScreenStatus.dndAccessGranted &&
+                  onRequestDndAccess && (
+                    <button
+                      type="button"
+                      onClick={onRequestDndAccess}
+                      className="min-h-[40px] rounded-xl bg-[#E2A856] px-3.5 py-2 text-xs font-semibold text-[#0B0F17] hover:bg-[#EBB669] transition-colors"
+                    >
+                      Allow Do Not Disturb Bypass
                     </button>
                   )}
                 {onSchedule10sLockTest && (

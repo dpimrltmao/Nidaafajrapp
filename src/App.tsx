@@ -24,6 +24,7 @@ import {
   consumePendingNativeTrigger,
   getNativeLockScreenStatus,
   isNativeAndroid,
+  requestNativeDndAccess,
   requestNativeLockScreenPermissions,
   scheduleNativeFajrCall,
   setNativeCallMuted,
@@ -159,7 +160,18 @@ export default function App() {
   useEffect(() => {
     if (!androidNative) return;
 
-    getNativeLockScreenStatus().then(setLockScreenStatus).catch(() => {});
+    const refreshStatus = () => {
+      getNativeLockScreenStatus().then(setLockScreenStatus).catch(() => {});
+    };
+    refreshStatus();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshStatus();
+      }
+    };
+    window.addEventListener('focus', refreshStatus);
+    document.addEventListener('visibilitychange', onVisibility);
 
     consumePendingNativeTrigger().then((pending) => {
       if (pending) {
@@ -183,6 +195,8 @@ export default function App() {
     });
 
     return () => {
+      window.removeEventListener('focus', refreshStatus);
+      document.removeEventListener('visibilitychange', onVisibility);
       cleanup?.();
     };
   }, [androidNative, settings.muezzin, startIncomingCall]);
@@ -375,6 +389,12 @@ export default function App() {
     setLockScreenStatus(updated);
   };
 
+  const handleRequestDndAccess = async () => {
+    await requestNativeDndAccess();
+    const updated = await getNativeLockScreenStatus();
+    setLockScreenStatus(updated);
+  };
+
   const handleSchedule10sLockTest = async () => {
     const target = Date.now() + 10_000;
     await scheduleNativeFajrCall({
@@ -450,6 +470,7 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onPreviewMuezzin={handlePreviewMuezzin}
           onRequestLockScreenPermissions={handleRequestPermissions}
+          onRequestDndAccess={handleRequestDndAccess}
           onSchedule10sLockTest={handleSchedule10sLockTest}
         />
 

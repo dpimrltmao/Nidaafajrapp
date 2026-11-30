@@ -6,6 +6,7 @@ export interface LockScreenStatus {
   notificationsGranted: boolean;
   exactAlarmAllowed: boolean;
   fullScreenAllowed: boolean;
+  dndAccessGranted: boolean;
 }
 
 interface FajrCallPluginInterface {
@@ -25,6 +26,7 @@ interface FajrCallPluginInterface {
   consumePendingTrigger(): Promise<{ pending: boolean }>;
   getLockScreenStatus(): Promise<LockScreenStatus>;
   requestLockScreenPermissions(): Promise<void>;
+  requestDndAccess(): Promise<void>;
   addListener(
     eventName: 'fajrCallTriggered',
     listenerFunc: (data: { answerImmediately?: boolean; muezzin?: MuezzinId }) => void
@@ -106,4 +108,9 @@ export async function getNativeLockScreenStatus(): Promise<LockScreenStatus | nu
 export async function requestNativeLockScreenPermissions(): Promise<void> {
   if (!isNativeAndroid()) return;
   await FajrCall.requestLockScreenPermissions();
+}
+
+export async function requestNativeDndAccess(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  await FajrCall.requestDndAccess();
 }
