@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Nidaa</string>
+    <string name="title_activity_main">Nidaa</string>
+    <string name="package_name">com.nidaa.fajr</string>
+    <string name="custom_url_scheme">com.nidaa.fajr</string>
+</resources>

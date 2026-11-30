@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+}
+
+@keyframes ring-ripple {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes phone-vibrate {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  15% {
+    transform: translate3d(-2px, 0, 0) rotate(-3deg);
+  }
+  30% {
+    transform: translate3d(2px, 0, 0) rotate(3deg);
+  }
+  45% {
+    transform: translate3d(-2px, 0, 0) rotate(-2deg);
+  }
+  60% {
+    transform: translate3d(2px, 0, 0) rotate(2deg);
+  }
+  75% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes wave-bar {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-ring-ripple {
+  animation: ring-ripple 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-ring-ripple-delayed {
+  animation: ring-ripple 2.2s cubic-bezier(0.16, 1, 0.3, 1) 0.75s infinite;
+}
+
+.animate-phone-vibrate {
+  animation: phone-vibrate 1.1s ease-in-out infinite;
+}
+
+.animate-wave-bar {
+  animation: wave-bar 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ring-ripple,
+  .animate-ring-ripple-delayed,
+  .animate-phone-vibrate,
+  .animate-wave-bar {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

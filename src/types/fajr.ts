@@ -1,0 +1,75 @@
+export type CalculationMethodId =
+  | 'ISNA'
+  | 'MWL'
+  | 'UMM_AL_QURA'
+  | 'EGYPTIAN'
+  | 'KARACHI';
+
+export type AsrMethod = 'SHAFI' | 'HANAFI';
+
+export type MuezzinId = 'makkah' | 'madinah' | 'alaqsa' | 'dawn_chime';
+
+export type RingBehavior = 'phone_then_adhan' | 'direct_adhan';
+
+export interface CityLocation {
+  id: string;
+  name: string;
+  country: string;
+  latitude: number;
+  longitude: number;
+  timeZone: string;
+  isGps?: boolean;
+}
+
+export interface CallSettings {
+  armed: boolean;
+  callerName: string;
+  callerSubtitle: string;
+  offsetMinutes: number; // 0 = exact Fajr, -10 = 10 min before Fajr
+  ringBehavior: RingBehavior;
+  muezzin: MuezzinId;
+  autoCallbackOnMiss: boolean;
+  wakeChallengeEnabled: boolean;
+  use24Hour: boolean;
+  method: CalculationMethodId;
+  asrMethod: AsrMethod;
+}
+
+export type PrayerName = 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha';
+
+export interface DailyPrayerTimes {
+  dateKey: string; // YYYY-MM-DD in location's timezone
+  fajr: Date;
+  sunrise: Date;
+  dhuhr: Date;
+  asr: Date;
+  maghrib: Date;
+  isha: Date;
+}
+
+export interface NextFajrCallInfo {
+  callTime: Date;
+  fajrTime: Date;
+  isTomorrow: boolean;
+  remainingMs: number;
+  countdownFormatted: string;
+}
+
+export type WakeLogStatus = 'answered' | 'missed' | 'upcoming';
+
+export interface WakeLogEntry {
+  dateKey: string; // YYYY-MM-DD
+  label: string;   // e.g. "Mon"
+  status: WakeLogStatus;
+  answeredAt?: string; // HH:mm formatted
+}
+
+export type CallPhase = 'idle' | 'ringing' | 'connected' | 'completed';
+
+export interface AdhanPhrase {
+  arabic: string;
+  transliteration: string;
+  english: string;
+  durationMs: number;
+  notes: number[]; // Frequencies in Hz for Maqam synthesis
+}

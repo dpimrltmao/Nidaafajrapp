@@ -1,0 +1,356 @@
+import type {
+  AsrMethod,
+  CalculationMethodId,
+  CityLocation,
+  DailyPrayerTimes,
+  NextFajrCallInfo,
+} from '../types/fajr';
+
+export interface CalculationMethodConfig {
+  id: CalculationMethodId;
+  label: string;
+  region: string;
+  fajrAngle: number;
+  ishaAngle?: number;
+  ishaMinutesAfterMaghrib?: number;
+}
+
+export const CALCULATION_METHODS: Record<CalculationMethodId, CalculationMethodConfig> = {
+  ISNA: {
+    id: 'ISNA',
+    label: 'ISNA (North America)',
+    region: '15° Fajr / 15° Isha',
+    fajrAngle: 15,
+    ishaAngle: 15,
+  },
+  MWL: {
+    id: 'MWL',
+    label: 'Muslim World League',
+    region: '18° Fajr / 17° Isha',
+    fajrAngle: 18,
+    ishaAngle: 17,
+  },
+  UMM_AL_QURA: {
+    id: 'UMM_AL_QURA',
+    label: 'Umm al-Qura (Makkah)',
+    region: '18.5° Fajr / 90m Isha',
+    fajrAngle: 18.5,
+    ishaMinutesAfterMaghrib: 90,
+  },
+  EGYPTIAN: {
+    id: 'EGYPTIAN',
+    label: 'Egyptian General Authority',
+    region: '19.5° Fajr / 17.5° Isha',
+    fajrAngle: 19.5,
+    ishaAngle: 17.5,
+  },
+  KARACHI: {
+    id: 'KARACHI',
+    label: 'Univ. of Islamic Sciences, Karachi',
+    region: '18° Fajr / 18° Isha',
+    fajrAngle: 18,
+    ishaAngle: 18,
+  },
+};
+
+const D2R = Math.PI / 180;
+const R2D = 180 / Math.PI;
+
+function sinDeg(deg: number): number {
+  return Math.sin(deg * D2R);
+}
+function cosDeg(deg: number): number {
+  return Math.cos(deg * D2R);
+}
+function tanDeg(deg: number): number {
+  return Math.tan(deg * D2R);
+}
+function asinDeg(val: number): number {
+  return Math.asin(Math.max(-1, Math.min(1, val))) * R2D;
+}
+function acosDeg(val: number): number {
+  return Math.acos(Math.max(-1, Math.min(1, val))) * R2D;
+}
+function atan2Deg(y: number, x: number): number {
+  return Math.atan2(y, x) * R2D;
+}
+function arccotDeg(x: number): number {
+  return Math.atan(1 / x) * R2D;
+}
+function fixAngle(angle: number): number {
+  return angle - 360 * Math.floor(angle / 360);
+}
+function fixHour(hour: number): number {
+  return hour - 24 * Math.floor(hour / 24);
+}
+
+/**
+ * Extracts calendar date components (year, month 1-12, day) in the given IANA timezone.
+ */
+export function getLocalDateParts(
+  date: Date,
+  timeZone: string
+): { year: number; month: number; day: number; hour: number; minute: number; second: number; dateKey: string } {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = formatter.formatToParts(date);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+
+  const year = get('year');
+  const month = get('month');
+  const day = get('day');
+  const hour = get('hour') % 24;
+  const minute = get('minute');
+  const second = get('second');
+  const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  return { year, month, day, hour, minute, second, dateKey };
+}
+
+/**
+ * Returns timezone offset in hours relative to UTC for a given instant and IANA timezone.
+ * Positive west? No — standard East-positive (e.g. UTC+3 = +3, UTC-5 = -5).
+ */
+export function getTimeZoneOffsetHours(date: Date, timeZone: string): number {
+  const utcParts = getLocalDateParts(date, 'UTC');
+  const tzParts = getLocalDateParts(date, timeZone);
+
+  const utcMs = Date.UTC(
+    utcParts.year,
+    utcParts.month - 1,
+    utcParts.day,
+    utcParts.hour,
+    utcParts.minute,
+    utcParts.second
+  );
+  const tzMs = Date.UTC(
+    tzParts.year,
+    tzParts.month - 1,
+    tzParts.day,
+    tzParts.hour,
+    tzParts.minute,
+    tzParts.second
+  );
+  return (tzMs - utcMs) / 3600000;
+}
+
+function julianDate(year: number, month: number, day: number): number {
+  let y = year;
+  let m = month;
+  if (m <= 2) {
+    y -= 1;
+    m += 12;
+  }
+  const A = Math.floor(y / 100);
+  const B = 2 - A + Math.floor(A / 4);
+  return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + B - 1524.5;
+}
+
+function sunPosition(jd: number): { declination: number; equationOfTime: number } {
+  const D = jd - 2451545.0;
+  const g = fixAngle(357.529 + 0.98560028 * D);
+  const q = fixAngle(280.459 + 0.98564736 * D);
+  const L = fixAngle(q + 1.915 * sinDeg(g) + 0.02 * sinDeg(2 * g));
+  const e = 23.439 - 0.00000036 * D;
+
+  const RA = atan2Deg(cosDeg(e) * sinDeg(L), cosDeg(L)) / 15;
+  const declination = asinDeg(sinDeg(e) * sinDeg(L));
+  const equationOfTime = q / 15 - fixHour(RA);
+
+  return { declination, equationOfTime };
+}
+
+function computeSolarNoonHours(
+  jd: number,
+  longitude: number,
+  tzOffsetHours: number
+): number {
+  const { equationOfTime } = sunPosition(jd);
+  return fixHour(12 + tzOffsetHours - longitude / 15 - equationOfTime);
+}
+
+function computeHourAngleHours(
+  jd: number,
+  latitude: number,
+  angleBelowHorizon: number
+): number | null {
+  const { declination } = sunPosition(jd);
+  const numerator = -sinDeg(angleBelowHorizon) - sinDeg(latitude) * sinDeg(declination);
+  const denominator = cosDeg(latitude) * cosDeg(declination);
+  if (Math.abs(denominator) < 1e-9) return null;
+  const ratio = numerator / denominator;
+  if (ratio < -1 || ratio > 1) return null;
+  return acosDeg(ratio) / 15;
+}
+
+function computeAsrHourAngleHours(
+  jd: number,
+  latitude: number,
+  shadowFactor: number
+): number {
+  const { declination } = sunPosition(jd);
+  const solarAltitude = arccotDeg(shadowFactor + tanDeg(Math.abs(latitude - declination)));
+  const ha = computeHourAngleHours(jd, latitude, -solarAltitude);
+  return ha ?? 4;
+}
+
+/**
+ * Converts a local calendar date (year, month, day) + fractional local hours in `timeZone`
+ * into an exact JavaScript `Date` instant.
+ */
+function localHoursToDate(
+  year: number,
+  month: number,
+  day: number,
+  localHours: number,
+  timeZone: string
+): Date {
+  const totalSeconds = Math.round(localHours * 3600);
+  const approxNoonUtc = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  const tzOffset = getTimeZoneOffsetHours(approxNoonUtc, timeZone);
+  const utcMs = Date.UTC(year, month - 1, day, 0, 0, 0) + (totalSeconds - tzOffset * 3600) * 1000;
+  // Second pass handles DST transition mornings accurately
+  const refinedOffset = getTimeZoneOffsetHours(new Date(utcMs), timeZone);
+  if (Math.abs(refinedOffset - tzOffset) > 0.01) {
+    return new Date(
+      Date.UTC(year, month - 1, day, 0, 0, 0) + (totalSeconds - refinedOffset * 3600) * 1000
+    );
+  }
+  return new Date(utcMs);
+}
+
+export function calculatePrayerTimesForDate(
+  referenceDate: Date,
+  location: CityLocation,
+  methodId: CalculationMethodId,
+  asrMethod: AsrMethod
+): DailyPrayerTimes {
+  const method = CALCULATION_METHODS[methodId];
+  const { year, month, day, dateKey } = getLocalDateParts(referenceDate, location.timeZone);
+  const noonProbe = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  const tzOffset = getTimeZoneOffsetHours(noonProbe, location.timeZone);
+
+  // Base Julian date at local noon for iterative precision
+  const jdMidnight = julianDate(year, month, day) - location.longitude / 360;
+
+  const dhuhrH = computeSolarNoonHours(jdMidnight + 0.5, location.longitude, tzOffset) + 1 / 60;
+  const sunriseHa = computeHourAngleHours(jdMidnight + 0.25, location.latitude, 0.833) ?? 6;
+  const sunsetHa = computeHourAngleHours(jdMidnight + 0.75, location.latitude, 0.833) ?? 6;
+
+  const sunriseH = dhuhrH - 1 / 60 - sunriseHa;
+  const maghribH = dhuhrH - 1 / 60 + sunsetHa;
+
+  // High-latitude fallback: 1/7th of night when solar depression isn't reached
+  const nightDuration = 24 - (maghribH - sunriseH);
+
+  const fajrHa = computeHourAngleHours(jdMidnight + 0.2, location.latitude, method.fajrAngle);
+  const fajrH =
+    fajrHa !== null
+      ? dhuhrH - 1 / 60 - fajrHa
+      : sunriseH - nightDuration / 7;
+
+  const shadowFactor = asrMethod === 'HANAFI' ? 2 : 1;
+  const asrH = dhuhrH - 1 / 60 + computeAsrHourAngleHours(jdMidnight + 0.65, location.latitude, shadowFactor);
+
+  let ishaH: number;
+  if (method.ishaMinutesAfterMaghrib !== undefined) {
+    ishaH = maghribH + method.ishaMinutesAfterMaghrib / 60;
+  } else {
+    const ishaAngle = method.ishaAngle ?? 17;
+    const ishaHa = computeHourAngleHours(jdMidnight + 0.8, location.latitude, ishaAngle);
+    ishaH =
+      ishaHa !== null
+        ? dhuhrH - 1 / 60 + ishaHa
+        : maghribH + nightDuration / 7;
+  }
+
+  return {
+    dateKey,
+    fajr: localHoursToDate(year, month, day, fajrH, location.timeZone),
+    sunrise: localHoursToDate(year, month, day, sunriseH, location.timeZone),
+    dhuhr: localHoursToDate(year, month, day, dhuhrH, location.timeZone),
+    asr: localHoursToDate(year, month, day, asrH, location.timeZone),
+    maghrib: localHoursToDate(year, month, day, maghribH, location.timeZone),
+    isha: localHoursToDate(year, month, day, ishaH, location.timeZone),
+  };
+}
+
+export function formatCountdown(ms: number): string {
+  const clamped = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(clamped / 3600);
+  const minutes = Math.floor((clamped % 3600) / 60);
+  const seconds = clamped % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+export function formatPrayerTime(
+  date: Date,
+  timeZone: string,
+  use24Hour = false
+): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: use24Hour ? '2-digit' : 'numeric',
+    minute: '2-digit',
+    hour12: !use24Hour,
+  }).format(date);
+}
+
+export function formatLocalClock(
+  date: Date,
+  timeZone: string,
+  use24Hour = false
+): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: use24Hour ? '2-digit' : 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: !use24Hour,
+  }).format(date);
+}
+
+export function getNextFajrCallInfo(
+  now: Date,
+  location: CityLocation,
+  methodId: CalculationMethodId,
+  asrMethod: AsrMethod,
+  offsetMinutes: number
+): NextFajrCallInfo {
+  const todayTimes = calculatePrayerTimesForDate(now, location, methodId, asrMethod);
+  const todayCallTime = new Date(todayTimes.fajr.getTime() + offsetMinutes * 60_000);
+
+  if (todayCallTime.getTime() > now.getTime()) {
+    const remainingMs = todayCallTime.getTime() - now.getTime();
+    return {
+      callTime: todayCallTime,
+      fajrTime: todayTimes.fajr,
+      isTomorrow: false,
+      remainingMs,
+      countdownFormatted: formatCountdown(remainingMs),
+    };
+  }
+
+  // Roll over to tomorrow
+  const tomorrowProbe = new Date(now.getTime() + 24 * 3600_000);
+  const tomorrowTimes = calculatePrayerTimesForDate(tomorrowProbe, location, methodId, asrMethod);
+  const tomorrowCallTime = new Date(tomorrowTimes.fajr.getTime() + offsetMinutes * 60_000);
+  const remainingMs = Math.max(0, tomorrowCallTime.getTime() - now.getTime());
+
+  return {
+    callTime: tomorrowCallTime,
+    fajrTime: tomorrowTimes.fajr,
+    isTomorrow: true,
+    remainingMs,
+    countdownFormatted: formatCountdown(remainingMs),
+  };
+}

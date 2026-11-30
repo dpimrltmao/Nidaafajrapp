@@ -1,0 +1,6 @@
+{
+  "name": "Nidaa — Fajr Wake-Up Call",
+  "description": "A Fajr wake-up call app that calls you with a realistic incoming phone call and plays the Adhan when you answer at your local prayer time.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
