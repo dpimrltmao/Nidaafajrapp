@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -204,10 +205,9 @@ public class FajrCallService extends Service {
 
     @SuppressWarnings("deprecation")
     private void ring() {
-        // The bundled phone ring also works at Direct Boot, when a user's custom tone may be inaccessible.
-        if (!play(R.raw.fajr_ring, true)) {
-            playAlarmSoundFallback();
-        }
+        // The settings URI lets MediaPlayer resolve Android's cached copy of the selected incoming ringtone.
+        Uri ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+        if (!play(0, true, ringtone, this::playBundledRingtone)) playBundledRingtone();
         if (Build.VERSION.SDK_INT >= 31) {
             VibratorManager manager = getSystemService(VibratorManager.class);
             vibrator = manager != null ? manager.getDefaultVibrator() : null;
@@ -242,7 +242,7 @@ public class FajrCallService extends Service {
             case "alaqsa", "dawn_chime" -> R.raw.adhan_fajr;
             default -> R.raw.adhan_makkah;
         };
-        if (!play(audio, false)) {
+        if (!play(audio, false, null, () -> finishSession(false))) {
             android.widget.Toast.makeText(this, "Unable to play the bundled Adhan.", android.widget.Toast.LENGTH_LONG).show();
             finishSession(false);
             return;
@@ -261,20 +261,21 @@ public class FajrCallService extends Service {
         notifyObservers();
     }
 
-    private boolean play(int audio, boolean looping) {
-        return play(audio, looping, null);
+    // An offline fallback also covers custom ringtones that are unavailable before first unlock.
+    private void playBundledRingtone() {
+        if (!play(R.raw.fajr_ring, true, null, this::playAlarmSoundFallback)) playAlarmSoundFallback();
     }
 
     private void playAlarmSoundFallback() {
-        play(0, true, Settings.System.DEFAULT_ALARM_ALERT_URI);
+        play(0, true, Settings.System.DEFAULT_ALARM_ALERT_URI, null);
     }
 
-    private boolean play(int audio, boolean looping, Uri fallback) {
+    private boolean play(int audio, boolean looping, Uri soundUri, Runnable onError) {
         MediaPlayer candidate = new MediaPlayer();
         try {
             candidate.setAudioAttributes(ALARM_AUDIO);
-            if (fallback != null) {
-                candidate.setDataSource(this, fallback);
+            if (soundUri != null) {
+                candidate.setDataSource(this, soundUri);
             } else {
                 try (android.content.res.AssetFileDescriptor file = getResources().openRawResourceFd(audio)) {
                     candidate.setDataSource(file.getFileDescriptor(), file.getStartOffset(), file.getLength());
@@ -287,12 +288,9 @@ public class FajrCallService extends Service {
             candidate.setOnErrorListener((failed, what, extra) -> {
                 if (player == failed) {
                     Log.w("NidaaAlarm", "Wake-up audio failed: " + what + "/" + extra);
-                    if (answered) finishSession(false);
-                    else if (fallback == null) {
-                        failed.release();
-                        player = null;
-                        playAlarmSoundFallback();
-                    }
+                    player = null;
+                    failed.release();
+                    if (onError != null) onError.run();
                 }
                 return true;
             });

@@ -301,7 +301,9 @@ export function CallSettingsPanel({
                     <p className="text-xs text-[#9BA5B7]">
                       {fastFajrSecondsLeft !== null
                         ? `Countdown active — incoming Fajr call will ring in ${formatShortDelay(fastFajrSecondsLeft)}.`
-                        : `Choose a delay or clock time to test a real incoming Fajr call (${fastSelectionSummary}). Lock your screen on Android during the countdown.`}
+                        : isAndroidNative
+                          ? 'Choose a delay, tap Start, then lock your phone to test the incoming call.'
+                          : 'Choose a delay, tap Start, and keep this tab open.'}
                     </p>
                   </div>
                 </div>
@@ -320,6 +322,22 @@ export function CallSettingsPanel({
                     : `Start Fast-Fajr (${fastSelectionSummary})`}
                 </button>
               </div>
+
+              {isAndroidNative && lockScreenStatus &&
+                (!lockScreenStatus.exactAlarmAllowed || !lockScreenStatus.notificationsGranted ||
+                  !lockScreenStatus.fullScreenAllowed || !lockScreenStatus.channelHigh) && (
+                  <div className="pl-7 text-xs text-[#FDE68A]">
+                    <p>{lockScreenStatus.exactAlarmAllowed
+                      ? 'The test can ring, but Android may hide the incoming-call screen until its notification permissions are allowed.'
+                      : 'Allow Alarms & reminders to schedule a countdown test.'}</p>
+                    {onRequestLockScreenPermissions && (
+                      <button type="button" onClick={onRequestLockScreenPermissions}
+                        className="mt-1 min-h-[36px] font-semibold text-[#E2A856] underline">
+                        Open Android permissions
+                      </button>
+                    )}
+                  </div>
+                )}
 
               {/* Delay Presets / Custom Delay / Exact Time Selector */}
               <div className="pl-7 space-y-2.5">

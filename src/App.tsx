@@ -408,12 +408,12 @@ export default function App() {
   };
 
   const handleStartFastFajr = () => {
-    if (androidNative) setNativeError(null);
+    if (androidNative) {
+      setNativeError(null);
+      setWakeBanner(null);
+    }
     if (androidNative && secondsLeft !== null) {
-      FajrCall.cancelTest().then((status) => {
-        setLockScreenStatus(status);
-        setWakeBanner(null);
-      }).catch(reportNativeError);
+      FajrCall.cancelTest().then(setLockScreenStatus).catch(reportNativeError);
       return;
     }
     if (fastFajrEndsAt !== null) {

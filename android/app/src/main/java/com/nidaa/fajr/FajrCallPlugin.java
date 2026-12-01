@@ -57,18 +57,31 @@ public class FajrCallPlugin extends Plugin {
 
     @PluginMethod
     public void scheduleTest(PluginCall call) {
-        Double time = call.getDouble("triggerAtMs");
-        long now = System.currentTimeMillis();
-        if (time == null || !Double.isFinite(time) || time <= now || time > now + 48 * 3_600_000L) {
+        // Capacitor's getDouble ignores Long, which Android JSON uses for JS epoch milliseconds.
+        Long time = readTestTrigger(call.getData().opt("triggerAtMs"), System.currentTimeMillis());
+        if (time == null) {
             call.reject("Choose a future time for the test call");
             return;
         }
         Context ctx = getContext();
-        if (!FajrAlarmStorage.schedule(ctx, FajrAlarmStorage.TEST, time.longValue(), "", voice(call), false)) {
-            call.reject("Fast Fajr could not be scheduled. Check Android exact alarm access.");
+        if (!FajrAlarmStorage.exactAllowed(ctx)) {
+            call.reject("Allow Alarms & reminders in Android settings, then start Fast Fajr again.");
+            return;
+        }
+        if (!FajrAlarmStorage.schedule(ctx, FajrAlarmStorage.TEST, time, "", voice(call), false)) {
+            call.reject("Android did not register the Fast Fajr alarm. Please try again.");
             return;
         }
         call.resolve(status());
+    }
+
+    static Long readTestTrigger(Object value, long now) {
+        if (!(value instanceof Number number)) return null;
+        double time = number.doubleValue();
+        if (!Double.isFinite(time) || time != Math.rint(time) || time <= now || time > now + 48 * 3_600_000L) {
+            return null;
+        }
+        return number.longValue();
     }
 
     @PluginMethod

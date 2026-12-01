@@ -11,6 +11,7 @@ export interface FastFajrSelection {
 }
 
 export const FAST_FAJR_PRESETS = [
+  { label: '5s', seconds: 5 },
   { label: '10s', seconds: 10 },
   { label: '30s', seconds: 30 },
   { label: '1m', seconds: 60 },
