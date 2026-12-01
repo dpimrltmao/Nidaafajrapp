@@ -24,7 +24,6 @@ interface CallSettingsPanelProps {
   onUpdateSettings: (patch: Partial<CallSettings>) => void;
   onPreviewMuezzin: (muezzin: MuezzinId) => void;
   onRequestLockScreenPermissions?: () => void;
-  onRequestDndAccess?: () => void;
   onOpenBatterySettings?: () => void;
   fastFajrSelection: FastFajrSelection;
   onUpdateFastFajrSelection: (patch: Partial<FastFajrSelection>) => void;
@@ -55,7 +54,6 @@ export function CallSettingsPanel({
   onUpdateSettings,
   onPreviewMuezzin,
   onRequestLockScreenPermissions,
-  onRequestDndAccess,
   onOpenBatterySettings,
   fastFajrSelection,
   onUpdateFastFajrSelection,
@@ -99,7 +97,7 @@ export function CallSettingsPanel({
               </p>
               <p className="text-xs text-[#9BA5B7]">
                 {settings.armed
-                  ? 'Enabled — automatically armed to ring at your scheduled Fajr time.'
+                  ? 'Daily Fajr wake-up is enabled.'
                   : 'Disabled — Fajr wake-up calls are paused until you enable this.'}
               </p>
             </div>
@@ -164,45 +162,46 @@ export function CallSettingsPanel({
           </div>
         </div>
 
-        {/* Ring Behavior */}
-        <div className="space-y-2.5">
-          <span className="block text-sm font-medium text-[#F4F6FA]">
-            When Fajr arrives
-          </span>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {(
-              [
-                {
-                  id: 'phone_then_adhan',
-                  title: 'Ring Like Phone Call',
-                  desc: 'Plays phone ringtone first, Adhan starts when you answer',
-                },
-                {
-                  id: 'direct_adhan',
-                  title: 'Adhan on Ring',
-                  desc: 'Calls screen opens and plays Adhan immediately',
-                },
-              ] as { id: RingBehavior; title: string; desc: string }[]
-            ).map((opt) => {
-              const active = settings.ringBehavior === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onUpdateSettings({ ringBehavior: opt.id })}
-                  className={`text-left rounded-2xl border p-3.5 transition-colors min-h-[44px] ${
-                    active
-                      ? 'border-[#E2A856] bg-[#E2A856]/10'
-                      : 'border-white/10 bg-[#0B0F17]/60 hover:border-white/20'
-                  }`}
-                >
-                  <p className="text-sm font-semibold text-[#F4F6FA]">{opt.title}</p>
-                  <p className="mt-1 text-xs text-[#9BA5B7] leading-relaxed">{opt.desc}</p>
-                </button>
-              );
-            })}
+        {!isAndroidNative && (
+          <div className="space-y-2.5">
+            <span className="block text-sm font-medium text-[#F4F6FA]">
+              When Fajr arrives
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {(
+                [
+                  {
+                    id: 'phone_then_adhan',
+                    title: 'Ring Like Phone Call',
+                    desc: 'Plays phone ringtone first, Adhan starts when you answer',
+                  },
+                  {
+                    id: 'direct_adhan',
+                    title: 'Adhan on Ring',
+                    desc: 'Calls screen opens and plays Adhan immediately',
+                  },
+                ] as { id: RingBehavior; title: string; desc: string }[]
+              ).map((opt) => {
+                const active = settings.ringBehavior === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ ringBehavior: opt.id })}
+                    className={`text-left rounded-2xl border p-3.5 transition-colors min-h-[44px] ${
+                      active
+                        ? 'border-[#E2A856] bg-[#E2A856]/10'
+                        : 'border-white/10 bg-[#0B0F17]/60 hover:border-white/20'
+                    }`}
+                  >
+                    <p className="text-sm font-semibold text-[#F4F6FA]">{opt.title}</p>
+                    <p className="mt-1 text-xs text-[#9BA5B7] leading-relaxed">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Call Offset */}
         <div className="space-y-2.5">
@@ -238,7 +237,7 @@ export function CallSettingsPanel({
               <div>
                 <p className="text-sm font-medium text-[#F4F6FA]">Auto-callback if missed</p>
                 <p className="text-xs text-[#9BA5B7]">
-                  Rings again 2 minutes later if declined or unanswered
+                  {isAndroidNative ? 'Calls back once after 2 minutes if dismissed or unanswered' : 'Rings again 2 minutes after you decline'}
                 </p>
               </div>
             </div>
@@ -260,33 +259,35 @@ export function CallSettingsPanel({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-4 py-3.5">
-            <div className="flex items-start gap-3">
-              <ShieldCheck className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-medium text-[#F4F6FA]">Wake-up check to end call</p>
-                <p className="text-xs text-[#9BA5B7]">
-                  Requires solving a quick addition before hanging up
-                </p>
+          {!isAndroidNative && (
+            <div className="flex items-center justify-between gap-4 py-3.5">
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-medium text-[#F4F6FA]">Wake-up check to end call</p>
+                  <p className="text-xs text-[#9BA5B7]">
+                    Requires solving a quick addition before hanging up
+                  </p>
+                </div>
               </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.wakeChallengeEnabled}
+                aria-label="Wake-up check to end call"
+                onClick={() =>
+                  onUpdateSettings({ wakeChallengeEnabled: !settings.wakeChallengeEnabled })
+                }
+                className={`min-h-[36px] min-w-[64px] rounded-xl px-3 text-xs font-semibold transition-colors shrink-0 ${
+                  settings.wakeChallengeEnabled
+                    ? 'bg-[#22C55E] text-[#052E16]'
+                    : 'bg-white/10 text-[#9BA5B7]'
+                }`}
+              >
+                {settings.wakeChallengeEnabled ? 'On' : 'Off'}
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.wakeChallengeEnabled}
-              aria-label="Wake-up check to end call"
-              onClick={() =>
-                onUpdateSettings({ wakeChallengeEnabled: !settings.wakeChallengeEnabled })
-              }
-              className={`min-h-[36px] min-w-[64px] rounded-xl px-3 text-xs font-semibold transition-colors shrink-0 ${
-                settings.wakeChallengeEnabled
-                  ? 'bg-[#22C55E] text-[#052E16]'
-                  : 'bg-white/10 text-[#9BA5B7]'
-              }`}
-            >
-              {settings.wakeChallengeEnabled ? 'On' : 'Off'}
-            </button>
-          </div>
+          )}
 
           {onStartFastFajr && (
             <div className="py-4 space-y-3.5">
@@ -454,12 +455,12 @@ export function CallSettingsPanel({
                 </p>
                 {isAndroidNative && lockScreenStatus?.batteryOptimizationIgnored ? (
                   <p className="text-xs text-[#9BA5B7] leading-relaxed">
-                    Unrestricted — battery optimization is disabled for Nidaa so Android will not kill the Fajr wake-up service overnight.
+                    Battery optimization is off for Nidaa.
                   </p>
                 ) : (
                   <>
                     <p className="text-xs text-[#9BA5B7] leading-relaxed">
-                      Android Power Saving and Doze modes can terminate background alarms overnight. Set Nidaa to <strong className="font-semibold text-[#F4F6FA]">Unrestricted</strong> so Fajr calls ring reliably.
+                      Run Fast Fajr with the screen locked before relying on your daily alarm. If your phone blocks the test, check its app battery settings.
                     </p>
                     <p className="text-xs text-[#8893A8] leading-relaxed">
                       On Android: <span className="text-[#CBD3E1]">Settings → Apps → Nidaa → App battery usage → Unrestricted</span> (and exclude Nidaa from Adaptive Battery or Sleeping Apps on Samsung/Xiaomi).
@@ -477,7 +478,7 @@ export function CallSettingsPanel({
                     onClick={onOpenBatterySettings}
                     className="min-h-[40px] rounded-xl border border-[#E2A856]/60 bg-[#E2A856]/12 px-3.5 py-2 text-xs font-semibold text-[#E2A856] hover:bg-[#E2A856] hover:text-[#0B0F17] transition-colors"
                   >
-                    Disable Battery Optimization
+                    Open App Battery Settings
                   </button>
                 </div>
               )}
@@ -490,16 +491,11 @@ export function CallSettingsPanel({
                   <Smartphone className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
                   <div className="space-y-2">
                     <p className="text-sm font-medium text-[#F4F6FA]">
-                      Android Lock-Screen &amp; DND Bypass
+                      Android Alarm Permissions
                     </p>
                     <p className="text-xs text-[#9BA5B7]">
-                      {lockScreenStatus &&
-                      lockScreenStatus.notificationsGranted &&
-                      lockScreenStatus.exactAlarmAllowed &&
-                      lockScreenStatus.fullScreenAllowed &&
-                      lockScreenStatus.dndAccessGranted
-                        ? 'All permissions ready — wakes locked screen, bypasses silent/DND mode, and rings with your phone ringtone.'
-                        : 'Every item below must be Allowed so Android does not block the call over a locked screen:'}
+                      Exact alarms control timing. Full-screen access and high-priority notifications
+                      control the incoming call display. Nidaa uses your alarm volume and Do Not Disturb settings.
                     </p>
                     {lockScreenStatus && (
                       <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs pt-0.5">
@@ -507,7 +503,7 @@ export function CallSettingsPanel({
                           { label: 'Notifications', ok: lockScreenStatus.notificationsGranted },
                           { label: 'Full-screen lock-screen', ok: lockScreenStatus.fullScreenAllowed },
                           { label: 'Exact alarms & reminders', ok: lockScreenStatus.exactAlarmAllowed },
-                          { label: 'Do Not Disturb bypass', ok: lockScreenStatus.dndAccessGranted },
+                          { label: 'High-priority alarm channel', ok: lockScreenStatus.channelHigh },
                         ].map((perm) => (
                           <li
                             key={perm.label}
@@ -532,6 +528,7 @@ export function CallSettingsPanel({
                 {lockScreenStatus &&
                   (!lockScreenStatus.notificationsGranted ||
                     !lockScreenStatus.exactAlarmAllowed ||
+                    !lockScreenStatus.channelHigh ||
                     !lockScreenStatus.fullScreenAllowed) &&
                   onRequestLockScreenPermissions && (
                     <button
@@ -542,17 +539,7 @@ export function CallSettingsPanel({
                       Grant Next Missing Permission
                     </button>
                   )}
-                {lockScreenStatus &&
-                  !lockScreenStatus.dndAccessGranted &&
-                  onRequestDndAccess && (
-                    <button
-                      type="button"
-                      onClick={onRequestDndAccess}
-                      className="min-h-[40px] rounded-xl bg-[#E2A856] px-3.5 py-2 text-xs font-semibold text-[#0B0F17] hover:bg-[#EBB669] transition-colors"
-                    >
-                      Allow Do Not Disturb Bypass
-                    </button>
-                  )}
+
               </div>
             </div>
           )}

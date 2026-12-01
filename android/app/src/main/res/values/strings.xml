@@ -4,4 +4,6 @@
     <string name="title_activity_main">Nidaa</string>
     <string name="package_name">com.nidaa.fajr</string>
     <string name="custom_url_scheme">com.nidaa.fajr</string>
+    <string name="fajr_playing_adhan">Playing the Adhan</string>
+    <string name="fajr_end_call">End</string>
 </resources>

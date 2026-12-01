@@ -97,7 +97,9 @@ export function FajrHeroCard({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-white/8 pb-6">
           <div>
             <p className="text-sm font-medium text-[#9BA5B7]">
-              Next scheduled Fajr wake-up call
+              {isAndroidNative && !lockScreenStatus?.scheduledAtMs
+                ? 'Estimated Fajr wake-up time'
+                : 'Next scheduled Fajr wake-up call'}
               {settings.offsetMinutes !== 0 && (
                 <span> ({Math.abs(settings.offsetMinutes)}m before Adhan)</span>
               )}
@@ -145,18 +147,16 @@ export function FajrHeroCard({
             </button>
             <p className="text-[11px] text-[#9BA5B7] sm:text-right">
               {!settings.armed
-                ? 'Disabled — no dawn call will ring until enabled'
-                : isAndroidNative &&
-                    lockScreenStatus &&
-                    (!lockScreenStatus.notificationsGranted ||
-                      !lockScreenStatus.fullScreenAllowed ||
-                      !lockScreenStatus.exactAlarmAllowed)
-                  ? 'Missing Android permissions — tap Fix Permissions above'
-                  : isAndroidNative &&
-                      lockScreenStatus?.systemAlarmAtMs &&
-                      lockScreenStatus.systemAlarmAtMs > Date.now()
-                    ? `Enabled · Armed in Android AlarmManager`
-                    : `Enabled · Scheduled for ${formattedCallTime}`}
+                ? 'Daily alarm is off'
+                : !isAndroidNative
+                  ? `Enabled · Scheduled for ${formattedCallTime}`
+                  : !lockScreenStatus
+                    ? 'Waiting for Android schedule status'
+                    : !lockScreenStatus.scheduledAtMs
+                      ? 'Daily alarm is not registered'
+                      : lockScreenStatus.notificationsGranted && lockScreenStatus.channelHigh && lockScreenStatus.fullScreenAllowed
+                        ? 'Exact alarm scheduled · Full-screen access available'
+                        : 'Exact alarm scheduled · Full-screen display limited'}
             </p>
           </div>
         </div>
@@ -166,7 +166,7 @@ export function FajrHeroCard({
             <div className="flex items-center gap-3 text-sm text-[#F4F6FA]">
               <Clock className="h-4 w-4 text-[#E2A856] shrink-0" aria-hidden="true" />
               <span>
-                Callback scheduled for{' '}
+                Next follow-up at{' '}
                 <strong className="font-mono tabular-nums">
                   {formatPrayerTime(snoozeUntil, city.timeZone, settings.use24Hour)}
                 </strong>
@@ -177,7 +177,7 @@ export function FajrHeroCard({
               onClick={onCancelSnooze}
               className="min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#E2A856] hover:bg-[#E2A856]/15 transition-colors whitespace-nowrap"
             >
-              Cancel Callback
+              Cancel Follow-up
             </button>
           </div>
         )}
@@ -206,7 +206,7 @@ export function FajrHeroCard({
                 {settings.callerSubtitle}
                 <span aria-hidden="true" className="mx-1.5 text-white/30">·</span>
                 <span>
-                  {settings.ringBehavior === 'phone_then_adhan'
+                  {isAndroidNative || settings.ringBehavior === 'phone_then_adhan'
                     ? 'Rings like a phone call, Adhan on answer'
                     : 'Plays Adhan immediately'}
                 </span>

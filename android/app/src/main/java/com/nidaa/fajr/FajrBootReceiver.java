@@ -1,5 +1,6 @@
 package com.nidaa.fajr;
 
+import android.app.AlarmManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -7,9 +8,14 @@ import android.content.Intent;
 public class FajrBootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
-        long triggerAtMs = FajrAlarmStorage.getScheduledTriggerAtMs(context);
-        if (triggerAtMs > System.currentTimeMillis() + 5000L) {
-            FajrAlarmStorage.scheduleExactAlarm(context, triggerAtMs);
+        String action = intent.getAction();
+        if (Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(action)
+                || Intent.ACTION_BOOT_COMPLETED.equals(action)
+                || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+                || Intent.ACTION_TIME_CHANGED.equals(action)
+                || Intent.ACTION_TIMEZONE_CHANGED.equals(action)
+                || AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action)) {
+            FajrAlarmStorage.reconcile(context, true);
         }
     }
 }

@@ -160,13 +160,13 @@ export function savePersistedCity(city: CityLocation): void {
   }
 }
 
-export function loadPersistedSettings(): CallSettings {
+export function loadPersistedSettings(defaults: Partial<CallSettings> = {}): CallSettings {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.settings);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (!raw) return { ...DEFAULT_SETTINGS, ...defaults };
+    return { ...DEFAULT_SETTINGS, ...defaults, ...JSON.parse(raw) };
   } catch {
-    return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...defaults };
   }
 }
 

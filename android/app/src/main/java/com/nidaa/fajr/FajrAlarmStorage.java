@@ -6,164 +6,240 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.net.Uri;
+import android.util.Log;
 
-public final class FajrAlarmStorage {
-    private static final String PREFS_NAME = "nidaa_fajr_alarm_prefs";
-    private static final String KEY_TRIGGER_AT_MS = "trigger_at_ms";
-    private static final String KEY_CALLER_NAME = "caller_name";
-    private static final String KEY_CALLER_SUBTITLE = "caller_subtitle";
-    private static final String KEY_RING_BEHAVIOR = "ring_behavior";
-    private static final String KEY_MUEZZIN = "muezzin";
-    private static final String KEY_IS_CALLBACK = "is_callback";
-    private static final String KEY_PENDING_TRIGGER = "pending_trigger";
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
-    private static final int ALARM_REQUEST_CODE = 5041;
-    private static final int SHOW_REQUEST_CODE = 5042;
+import java.util.TimeZone;
+import java.util.UUID;
+
+final class FajrAlarmStorage {
+    static final String DELIVERY = "com.nidaa.fajr.DELIVER";
+    static final String ID = "sessionId";
+    static final String SLOT = "slot";
+    static final String DAILY = "daily";
+    static final String SNOOZE = "snooze";
+    static final String TEST = "test";
+    static final String TEST_SNOOZE = "testSnooze";
+    private static final String[] FOLLOW_UP_SLOTS = {SNOOZE, TEST, TEST_SNOOZE};
+    private static final String[] SLOTS = {DAILY, SNOOZE, TEST, TEST_SNOOZE};
+    private static final long MAX_LATENESS = 120_000;
+
+    record Voice(String name, String subtitle, String muezzin) {
+        Voice {
+            if (name == null || name.trim().isEmpty()) name = "Fajr Wake Call";
+            if (name.length() > 60) name = name.substring(0, 60);
+            if (subtitle == null || subtitle.trim().isEmpty()) subtitle = "Dawn prayer · Adhan";
+            if (subtitle.length() > 80) subtitle = subtitle.substring(0, 80);
+            if (!"madinah".equals(muezzin) && !"alaqsa".equals(muezzin)
+                    && !"dawn_chime".equals(muezzin)) muezzin = "makkah";
+        }
+    }
+
+    record Alarm(String id, String slot, long at, String date, Voice voice, boolean callback) {
+        boolean test() { return TEST.equals(slot) || TEST_SNOOZE.equals(slot); }
+    }
 
     private FajrAlarmStorage() {}
 
-    public static SharedPreferences prefs(Context context) {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    private static SharedPreferences prefs(Context context) {
+        return context.createDeviceProtectedStorageContext()
+            .getSharedPreferences("nidaa_wake_v2", Context.MODE_PRIVATE);
     }
 
-    public static void saveScheduled(
-        Context context,
-        long triggerAtMs,
-        String callerName,
-        String callerSubtitle,
-        String ringBehavior,
-        String muezzin,
-        boolean isCallback
-    ) {
-        prefs(context)
-            .edit()
-            .putLong(KEY_TRIGGER_AT_MS, triggerAtMs)
-            .putString(KEY_CALLER_NAME, callerName)
-            .putString(KEY_CALLER_SUBTITLE, callerSubtitle)
-            .putString(KEY_RING_BEHAVIOR, ringBehavior)
-            .putString(KEY_MUEZZIN, muezzin)
-            .putBoolean(KEY_IS_CALLBACK, isCallback)
-            .commit();
+    static synchronized boolean configure(Context ctx, boolean enabled, double latitude, double longitude,
+                                          String zone, String method, int offset, Voice voice, boolean callback) {
+        SharedPreferences p = prefs(ctx);
+        boolean saved = p.edit().putBoolean("enabled", enabled)
+            .putString("lat", Double.toString(latitude)).putString("lon", Double.toString(longitude))
+            .putString("zone", zone).putString("method", method).putInt("offset", offset)
+            .putString("name", voice.name()).putString("subtitle", voice.subtitle()).putString("muezzin", voice.muezzin())
+            .putBoolean("callback", callback).commit();
+        if (!saved) return false;
+        cancelLegacy(ctx);
+        if (!enabled) cancel(ctx, SNOOZE);
+        reconcile(ctx, false);
+        return true;
     }
 
-    public static void clearScheduled(Context context) {
-        prefs(context).edit().remove(KEY_TRIGGER_AT_MS).commit();
-    }
-
-    public static long getScheduledTriggerAtMs(Context context) {
-        return prefs(context).getLong(KEY_TRIGGER_AT_MS, -1L);
-    }
-
-    public static String getCallerName(Context context) {
-        return prefs(context).getString(KEY_CALLER_NAME, "Fajr Wake Call");
-    }
-
-    public static String getCallerSubtitle(Context context) {
-        return prefs(context).getString(KEY_CALLER_SUBTITLE, "Dawn Prayer · Adhan");
-    }
-
-    public static String getRingBehavior(Context context) {
-        return prefs(context).getString(KEY_RING_BEHAVIOR, "phone_then_adhan");
-    }
-
-    public static String getMuezzin(Context context) {
-        return prefs(context).getString(KEY_MUEZZIN, "makkah");
-    }
-
-    public static boolean getIsCallback(Context context) {
-        return prefs(context).getBoolean(KEY_IS_CALLBACK, false);
-    }
-
-    public static void setPendingTrigger(Context context, boolean pending) {
-        prefs(context).edit().putBoolean(KEY_PENDING_TRIGGER, pending).commit();
-    }
-
-    public static boolean consumePendingTrigger(Context context) {
-        boolean pending = prefs(context).getBoolean(KEY_PENDING_TRIGGER, false);
-        if (pending) {
-            prefs(context).edit().putBoolean(KEY_PENDING_TRIGGER, false).commit();
+    private static void cancelLegacy(Context ctx) {
+        AlarmManager manager = ctx.getSystemService(AlarmManager.class);
+        PendingIntent old = PendingIntent.getBroadcast(ctx, 5041, new Intent(ctx, FajrAlarmReceiver.class),
+            PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE);
+        if (manager != null && old != null) {
+            manager.cancel(old);
+            old.cancel();
         }
-        return pending;
     }
 
-    public static long getSystemNextAlarmMs(Context context) {
-        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarmManager == null) return -1L;
-        AlarmManager.AlarmClockInfo next = alarmManager.getNextAlarmClock();
-        return next != null ? next.getTriggerTime() : -1L;
-    }
-
-    public static boolean scheduleExactAlarm(Context context, long triggerAtMs) {
-        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarmManager == null) return false;
-
-        Intent receiverIntent = new Intent(context, FajrAlarmReceiver.class);
-        receiverIntent.putExtra("callerName", getCallerName(context));
-        receiverIntent.putExtra("callerSubtitle", getCallerSubtitle(context));
-        receiverIntent.putExtra("ringBehavior", getRingBehavior(context));
-        receiverIntent.putExtra("muezzin", getMuezzin(context));
-        receiverIntent.putExtra("isCallback", getIsCallback(context));
-
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags |= PendingIntent.FLAG_IMMUTABLE;
+    static synchronized void reconcile(Context ctx, boolean restore) {
+        SharedPreferences p = prefs(ctx);
+        long now = System.currentTimeMillis();
+        if (!exactAllowed(ctx)) {
+            for (String slot : SLOTS) cancel(ctx, slot);
+            return;
         }
-        PendingIntent alarmPi = PendingIntent.getBroadcast(
-            context,
-            ALARM_REQUEST_CODE,
-            receiverIntent,
-            flags
-        );
-
-        Intent showIntent = new Intent(context, MainActivity.class);
-        showIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        PendingIntent showPi = PendingIntent.getActivity(
-            context,
-            SHOW_REQUEST_CODE,
-            showIntent,
-            flags
-        );
-
-        // setAlarmClock wakes locked devices out of Doze mode reliably
-        try {
-            AlarmManager.AlarmClockInfo clockInfo = new AlarmManager.AlarmClockInfo(triggerAtMs, showPi);
-            alarmManager.setAlarmClock(clockInfo, alarmPi);
-            return true;
-        } catch (SecurityException se) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, alarmPi);
-                } else {
-                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, alarmPi);
-                }
-                return true;
-            } catch (Exception ignored) {
-                return false;
+        if (restore) {
+            for (String slot : FOLLOW_UP_SLOTS) {
+                Alarm saved = read(p, slot);
+                if (saved == null) continue;
+                if (saved.at() <= now) cancel(ctx, slot);
+                else if (!register(ctx, saved)) cancel(ctx, slot);
             }
-        } catch (Exception e) {
-            return false;
+        }
+        if (!p.getBoolean("enabled", false)) {
+            cancel(ctx, DAILY);
+            return;
+        }
+        FajrTime.Occurrence occurrence = FajrTime.next(now,
+            Double.parseDouble(p.getString("lat", "0")), Double.parseDouble(p.getString("lon", "0")),
+            TimeZone.getTimeZone(p.getString("zone", "UTC")), p.getString("method", "ISNA"),
+            p.getInt("offset", 0), p.getString("lastDate", ""));
+        if (occurrence == null) return;
+        Voice voice = new Voice(p.getString("name", ""), p.getString("subtitle", ""), p.getString("muezzin", "makkah"));
+        boolean callback = p.getBoolean("callback", false);
+        Alarm previous = read(p, DAILY);
+        if (previous != null && previous.at() <= now && now - previous.at() <= MAX_LATENESS && !restore) {
+            // Registration may already have handed this occurrence to Android for delivery.
+            return;
+        }
+        if (previous != null && previous.at() == occurrence.at() && previous.date().equals(occurrence.date())
+                && previous.voice().equals(voice) && previous.callback() == callback) {
+            if (restore && !register(ctx, previous)) cancel(ctx, DAILY);
+            return;
+        }
+        if (!schedule(ctx, DAILY, occurrence.at(), occurrence.date(), voice, callback)) {
+            cancel(ctx, DAILY);
         }
     }
 
-    public static void cancelExactAlarm(Context context) {
-        clearScheduled(context);
-        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarmManager == null) return;
+    static boolean exactAllowed(Context ctx) {
+        AlarmManager manager = ctx.getSystemService(AlarmManager.class);
+        return manager != null && (Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms());
+    }
 
-        Intent receiverIntent = new Intent(context, FajrAlarmReceiver.class);
-        int flags = PendingIntent.FLAG_NO_CREATE;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags |= PendingIntent.FLAG_IMMUTABLE;
+    static synchronized boolean schedule(Context ctx, String slot, long at, String date,
+                                         Voice voice, boolean callback) {
+        if (at <= System.currentTimeMillis() || !exactAllowed(ctx)) return false;
+        return register(ctx, new Alarm(UUID.randomUUID().toString(), slot, at, date, voice, callback));
+    }
+
+    private static int requestCode(String slot) {
+        return switch (slot) {
+            case DAILY -> 5043;
+            case SNOOZE -> 5044;
+            case TEST -> 5045;
+            case TEST_SNOOZE -> 5046;
+            default -> throw new IllegalArgumentException("Unknown alarm slot");
+        };
+    }
+
+    private static PendingIntent sender(Context ctx, String slot, String id, int flags) {
+        Intent intent = new Intent(ctx, FajrAlarmReceiver.class).setAction(DELIVERY)
+            .setData(Uri.parse("nidaa://alarm/" + id)).putExtra(SLOT, slot).putExtra(ID, id);
+        return PendingIntent.getBroadcast(ctx, requestCode(slot), intent, flags | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    private static boolean register(Context ctx, Alarm alarm) {
+        AlarmManager manager = ctx.getSystemService(AlarmManager.class);
+        if (manager == null) return false;
+        String slot = alarm.slot();
+        Alarm previous = read(prefs(ctx), slot);
+        PendingIntent delivery = sender(ctx, slot, alarm.id(), 0);
+        PendingIntent show = PendingIntent.getActivity(ctx, 5042, new Intent(ctx, MainActivity.class),
+            PendingIntent.FLAG_IMMUTABLE);
+        try {
+            manager.setAlarmClock(new AlarmManager.AlarmClockInfo(alarm.at(), show), delivery);
+            boolean saved = prefs(ctx).edit().putString(slot + "Id", alarm.id())
+                .putLong(slot + "At", alarm.at()).putString(slot + "Date", alarm.date())
+                .putString(slot + "Name", alarm.voice().name()).putString(slot + "Subtitle", alarm.voice().subtitle())
+                .putString(slot + "Voice", alarm.voice().muezzin())
+                .putBoolean(slot + "Callback", alarm.callback()).commit();
+            if (saved) {
+                if (previous != null && !previous.id().equals(alarm.id())) remove(ctx, previous);
+                return true;
+            }
+        } catch (RuntimeException exception) {
+            Log.w("NidaaAlarm", "Alarm registration failed for " + slot, exception);
         }
-        PendingIntent existing = PendingIntent.getBroadcast(
-            context,
-            ALARM_REQUEST_CODE,
-            receiverIntent,
-            flags
-        );
-        if (existing != null) {
-            alarmManager.cancel(existing);
-            existing.cancel();
+        remove(ctx, alarm);
+        return false;
+    }
+
+    static synchronized Alarm claim(Context ctx, String slot, String id) {
+        if (id == null || !(DAILY.equals(slot) || SNOOZE.equals(slot) || TEST.equals(slot) || TEST_SNOOZE.equals(slot))) return null;
+        SharedPreferences p = prefs(ctx);
+        Alarm alarm = read(p, slot);
+        long now = System.currentTimeMillis();
+        if (alarm == null || !alarm.id().equals(id) || alarm.at() > now) return null;
+
+        SharedPreferences.Editor update = p.edit().remove(slot + "Id");
+        boolean stale = now - alarm.at() > MAX_LATENESS;
+        if (DAILY.equals(slot) && !stale) {
+            update.putString("lastDate", alarm.date());
+            cancel(ctx, SNOOZE);
         }
+        if (!update.commit()) return null;
+        remove(ctx, alarm);
+        if (DAILY.equals(slot)) reconcile(ctx, false);
+        return stale ? null : alarm;
+    }
+
+    static synchronized void cancel(Context ctx, String slot) {
+        Alarm alarm = read(prefs(ctx), slot);
+        if (alarm == null) return;
+        prefs(ctx).edit().remove(slot + "Id").commit();
+        remove(ctx, alarm);
+    }
+
+    private static void remove(Context ctx, Alarm alarm) {
+        PendingIntent sender = sender(ctx, alarm.slot(), alarm.id(), PendingIntent.FLAG_NO_CREATE);
+        AlarmManager manager = ctx.getSystemService(AlarmManager.class);
+        if (sender != null && manager != null) {
+            manager.cancel(sender);
+            sender.cancel();
+        }
+    }
+
+    private static Alarm read(SharedPreferences p, String slot) {
+        String id = p.getString(slot + "Id", null);
+        if (id == null) return null;
+        return new Alarm(id, slot, p.getLong(slot + "At", 0), p.getString(slot + "Date", ""),
+            new Voice(p.getString(slot + "Name", ""), p.getString(slot + "Subtitle", ""), p.getString(slot + "Voice", "")),
+            p.getBoolean(slot + "Callback", false));
+    }
+
+    static synchronized long scheduledAt(Context ctx, String slot) {
+        Alarm alarm = read(prefs(ctx), slot);
+        return exactAllowed(ctx) && alarm != null && alarm.at() > System.currentTimeMillis() ? alarm.at() : 0;
+    }
+
+    static synchronized void recordOutcome(Context ctx, Alarm alarm, boolean answered) {
+        if (alarm.test()) return;
+        SharedPreferences p = prefs(ctx);
+        String key = "history:" + alarm.date();
+        if (!answered && p.getLong(key, 0) > 0) return;
+        SharedPreferences.Editor update = p.edit().putLong(key, answered ? System.currentTimeMillis() : -1);
+        p.getAll().keySet().stream().filter(old -> old.startsWith("history:")).sorted(java.util.Comparator.reverseOrder())
+            .skip(13).filter(old -> !old.equals(key)).forEach(update::remove);
+        update.commit();
+    }
+
+    static synchronized JSONArray history(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        JSONArray result = new JSONArray();
+        p.getAll().entrySet().stream().filter(entry -> entry.getKey().startsWith("history:"))
+            .sorted((a, b) -> b.getKey().compareTo(a.getKey())).limit(14).forEach(entry -> {
+                try {
+                    result.put(new JSONObject().put("dateKey", entry.getKey().substring(8))
+                        .put("answeredAtMs", entry.getValue()));
+                } catch (JSONException exception) {
+                    throw new IllegalStateException(exception);
+                }
+            });
+        return result;
     }
 }

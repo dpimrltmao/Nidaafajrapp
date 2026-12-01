@@ -56,7 +56,7 @@ export interface NextFajrCallInfo {
   countdownFormatted: string;
 }
 
-export type WakeLogStatus = 'answered' | 'missed' | 'upcoming';
+export type WakeLogStatus = 'answered' | 'missed' | 'upcoming' | 'unrecorded';
 
 export interface WakeLogEntry {
   dateKey: string; // YYYY-MM-DD

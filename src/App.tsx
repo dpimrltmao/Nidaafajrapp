@@ -4,6 +4,8 @@ import type { CallPhase, CallSettings, CityLocation, MuezzinId, RingBehavior, Wa
 import {
   calculatePrayerTimesForDate,
   formatPrayerTime,
+  formatCountdown,
+  getLocalDateParts,
   getNextFajrCallInfo,
 } from './utils/prayerTimes';
 import {
@@ -16,7 +18,7 @@ import {
   savePersistedLogs,
   savePersistedSettings,
 } from './utils/callState';
-import { adhanAudio, FAJR_ADHAN_PHRASES } from './utils/adhanAudio';
+import { adhanAudio } from './utils/adhanAudio';
 import {
   computeFastFajrTargetMs,
   describeFastFajrSelection,
@@ -25,20 +27,8 @@ import {
   type FastFajrSelection,
 } from './utils/fastFajr';
 import {
-  addNativeCallListener,
-  answerNativeFajrCall,
-  cancelNativeFajrCall,
-  consumePendingNativeTrigger,
-  getNativeLockScreenStatus,
+  FajrCall,
   isNativeAndroid,
-  openNativeBatterySettings,
-  requestNativeDndAccess,
-  requestNativeLockScreenPermissions,
-  scheduleNativeFajrCall,
-  setNativeCallMuted,
-  setNativeCallSpeaker,
-  stopNativeFajrCall,
-  triggerNativeFajrCallNow,
   type LockScreenStatus,
 } from './utils/nativeFajrBridge';
 import { TopBar } from './components/TopBar';
@@ -53,9 +43,9 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 export default function App() {
   const [now, setNow] = useState<Date>(() => new Date());
   const [city, setCity] = useState<CityLocation>(() => loadPersistedCity());
-  const [settings, setSettings] = useState<CallSettings>(() => loadPersistedSettings());
+  const [settings, setSettings] = useState<CallSettings>(() => loadPersistedSettings(isNativeAndroid() ? { armed: false } : {}));
   const [logs, setLogs] = useState<WakeLogEntry[]>(() =>
-    loadPersistedLogs(new Date(), loadPersistedCity().timeZone)
+    isNativeAndroid() ? [] : loadPersistedLogs(new Date(), loadPersistedCity().timeZone)
   );
 
   const [cityModalOpen, setCityModalOpen] = useState(false);
@@ -68,6 +58,7 @@ export default function App() {
   const [snoozeUntil, setSnoozeUntil] = useState<Date | null>(null);
   const [previewingMuezzin, setPreviewingMuezzin] = useState<MuezzinId | null>(null);
   const [wakeBanner, setWakeBanner] = useState<string | null>(null);
+  const [nativeError, setNativeError] = useState<string | null>(null);
   const [lockScreenStatus, setLockScreenStatus] = useState<LockScreenStatus | null>(null);
   const [fastFajrSelection, setFastFajrSelection] = useState<FastFajrSelection>(() => ({
     mode: 'preset',
@@ -81,8 +72,6 @@ export default function App() {
   const [activeRingBehavior, setActiveRingBehavior] = useState<RingBehavior | undefined>(undefined);
 
   const lastTriggeredMinuteRef = useRef<string | null>(null);
-  const lastScheduledKeyRef = useRef<string | null>(null);
-  const nativeServiceActiveRef = useRef(false);
   const androidNative = isNativeAndroid();
 
   useEffect(() => {
@@ -94,15 +83,15 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
-    savePersistedLogs(logs);
-  }, [logs]);
+    if (!androidNative) savePersistedLogs(logs);
+  }, [androidNative, logs]);
 
   const todayTimes = useMemo(
     () => calculatePrayerTimesForDate(now, city, settings.method, settings.asrMethod),
     [now, city, settings.method, settings.asrMethod]
   );
 
-  const nextCall = useMemo(
+  const webNextCall = useMemo(
     () =>
       getNextFajrCallInfo(
         now,
@@ -114,69 +103,113 @@ export default function App() {
     [now, city, settings.method, settings.asrMethod, settings.offsetMinutes]
   );
 
-  const nextCallTimestamp = nextCall.callTime.getTime();
-  const snoozeTimestamp = snoozeUntil ? snoozeUntil.getTime() : null;
+  const nativeCallTime = lockScreenStatus?.scheduledAtMs;
+  const nextCall = nativeCallTime && nativeCallTime > now.getTime()
+    ? {
+        callTime: new Date(nativeCallTime),
+        fajrTime: new Date(nativeCallTime - settings.offsetMinutes * 60_000),
+        isTomorrow: getLocalDateParts(new Date(nativeCallTime - settings.offsetMinutes * 60_000), city.timeZone).dateKey
+          !== todayTimes.dateKey,
+        countdownFormatted: formatCountdown(nativeCallTime - now.getTime()),
+        remainingMs: nativeCallTime - now.getTime(),
+      }
+    : webNextCall;
 
-  // Sync exact Android AlarmManager schedule ONLY when target timestamp or call config actually changes
+  const secondsLeft = lockScreenStatus?.testAtMs && lockScreenStatus.testAtMs > now.getTime()
+    ? Math.ceil((lockScreenStatus.testAtMs - now.getTime()) / 1000)
+    : null;
+  const nativeSnooze = lockScreenStatus?.snoozeAtMs && lockScreenStatus.snoozeAtMs > now.getTime()
+    ? new Date(lockScreenStatus.snoozeAtMs)
+    : null;
+
+  const reportNativeError = (error: unknown) =>
+    setNativeError(error instanceof Error ? error.message : 'Android could not complete the alarm request.');
+
   useEffect(() => {
     if (!androidNative) return;
-    const targetMs = fastFajrEndsAt
-      ? fastFajrEndsAt
-      : snoozeTimestamp
-        ? snoozeTimestamp
-        : settings.armed
-          ? nextCallTimestamp
-          : null;
-
-    const callerName = settings.callerName || 'Fajr Wake Call';
-    const isCallback = Boolean(snoozeTimestamp);
-    const scheduleKey =
-      targetMs && targetMs > Date.now()
-        ? `${targetMs}|${callerName}|${settings.callerSubtitle}|${settings.ringBehavior}|${settings.muezzin}|${isCallback}`
-        : 'NONE';
-
-    if (lastScheduledKeyRef.current === scheduleKey) {
-      return;
-    }
-    lastScheduledKeyRef.current = scheduleKey;
-
-    if (targetMs && targetMs > Date.now()) {
-      scheduleNativeFajrCall({
-        triggerAtMs: targetMs,
-        callerName,
-        callerSubtitle: settings.callerSubtitle,
-        ringBehavior: settings.ringBehavior,
-        muezzin: settings.muezzin,
-        isCallback,
-      })
-        .then((status) => {
-          if (status) {
-            setLockScreenStatus(status);
-          }
-        })
-        .catch(() => {});
-    } else {
-      cancelNativeFajrCall()
-        .then(() => getNativeLockScreenStatus())
-        .then((status) => {
-          if (status) setLockScreenStatus(status);
-        })
-        .catch(() => {});
-    }
+    let disposed = false;
+    setNativeError(null);
+    FajrCall.configureDaily({
+      enabled: settings.armed,
+      latitude: city.latitude,
+      longitude: city.longitude,
+      timeZone: city.timeZone,
+      method: settings.method,
+      offsetMinutes: settings.offsetMinutes,
+      callerName: settings.callerName,
+      callerSubtitle: settings.callerSubtitle,
+      muezzin: settings.muezzin,
+      callback: settings.autoCallbackOnMiss,
+    }).then((status) => {
+      if (!disposed) setLockScreenStatus(status);
+    }).catch((error) => {
+      if (!disposed) {
+        setLockScreenStatus(null);
+        reportNativeError(error);
+      }
+    });
+    return () => { disposed = true; };
   }, [
-    androidNative,
-    fastFajrEndsAt,
-    settings.armed,
-    settings.callerName,
-    settings.callerSubtitle,
-    settings.ringBehavior,
-    settings.muezzin,
-    nextCallTimestamp,
-    snoozeTimestamp,
+    androidNative, city, settings.armed, settings.method, settings.offsetMinutes,
+    settings.callerName, settings.callerSubtitle, settings.muezzin, settings.autoCallbackOnMiss,
   ]);
 
+  const refreshNativeStatus = useCallback(async () => {
+    try {
+      setLockScreenStatus(await FajrCall.getLockScreenStatus());
+    } catch {
+      setLockScreenStatus(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!androidNative) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshNativeStatus();
+      } else {
+        adhanAudio.stop();
+        setPreviewingMuezzin(null);
+      }
+    };
+    window.addEventListener('focus', onVisibility);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onVisibility);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [androidNative, refreshNativeStatus]);
+
+  useEffect(() => {
+    if (!androidNative || !lockScreenStatus) return;
+    const upcoming = [lockScreenStatus.scheduledAtMs, lockScreenStatus.snoozeAtMs, lockScreenStatus.testAtMs]
+      .filter((time) => time > Date.now());
+    if (!upcoming.length) return;
+    const timer = window.setTimeout(refreshNativeStatus, Math.min(...upcoming) - Date.now() + 2_000);
+    return () => window.clearTimeout(timer);
+  }, [androidNative, lockScreenStatus, refreshNativeStatus]);
+
+  const visibleLogs = useMemo(() => {
+    if (!androidNative) return logs;
+    const outcomes = new Map(lockScreenStatus?.history.map((entry) => [entry.dateKey, entry.answeredAtMs]));
+    const today = new Date(`${todayTimes.dateKey}T12:00:00Z`);
+    return Array.from({ length: 7 }, (_, i): WakeLogEntry => {
+      const day = new Date(today.getTime() - (6 - i) * 86_400_000);
+      const dateKey = day.toISOString().slice(0, 10);
+      const answered = outcomes.get(dateKey);
+      return {
+        dateKey,
+        label: day.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+        status: answered === undefined ? (i === 6 ? 'upcoming' : 'unrecorded') : answered > 0 ? 'answered' : 'missed',
+        answeredAt: answered && answered > 0
+          ? formatPrayerTime(new Date(answered), city.timeZone, settings.use24Hour)
+          : undefined,
+      };
+    });
+  }, [androidNative, logs, lockScreenStatus, todayTimes.dateKey, city.timeZone, settings.use24Hour]);
+
   const startIncomingCall = useCallback(
-    (asCallback = false, fromNativeAlarm = false, ringOverride?: RingBehavior) => {
+    (asCallback = false, ringOverride?: RingBehavior) => {
       setPreviewingMuezzin(null);
       setIsMuted(false);
       setIsSpeakerphone(true);
@@ -188,139 +221,50 @@ export default function App() {
       setFastFajrSecondsLeft(null);
       setActiveRingBehavior(ringOverride ?? settings.ringBehavior);
       setCallPhase('ringing');
-      nativeServiceActiveRef.current = fromNativeAlarm;
 
-      if (!fromNativeAlarm) {
-        adhanAudio.setMuted(false);
-        adhanAudio.setSpeakerphone(true);
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          try {
-            navigator.vibrate([400, 250, 400, 250, 400]);
-          } catch {
-            // Ignore unsupported vibration
-          }
+      adhanAudio.setMuted(false);
+      adhanAudio.setSpeakerphone(true);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate([400, 250, 400, 250, 400]);
+        } catch {
+          // Ignore unsupported vibration
         }
-        adhanAudio.startRinging(ringOverride ?? settings.ringBehavior, settings.muezzin, (idx) => {
-          setActivePhraseIndex(idx);
-        });
       }
+      adhanAudio.startRinging(ringOverride ?? settings.ringBehavior, settings.muezzin, (idx) => {
+        setActivePhraseIndex(idx);
+      });
     },
     [settings.ringBehavior, settings.muezzin]
   );
 
-  // Fast-Fajr simulation countdown
+  // The browser demo uses a foreground timer. Android uses the OS alarm for Fast Fajr.
   useEffect(() => {
-    if (fastFajrEndsAt === null) return;
-
-    let fallbackLaunched = false;
+    if (androidNative || fastFajrEndsAt === null) return;
     const tick = () => {
       const remainingMs = fastFajrEndsAt - Date.now();
       if (remainingMs <= 0) {
-        if (androidNative) {
-          // Give Android AlarmManager 2000ms to fire FajrAlarmReceiver cleanly over lock screen;
-          // if the app stayed open in the foreground and AlarmManager hasn't fired yet, trigger native service directly.
-          setFastFajrSecondsLeft(0);
-          if (remainingMs <= -2000 && !fallbackLaunched) {
-            fallbackLaunched = true;
-            consumePendingNativeTrigger().then((pending) => {
-              setFastFajrEndsAt(null);
-              setFastFajrSecondsLeft(null);
-              setWakeBanner(null);
-              if (pending || nativeServiceActiveRef.current) {
-                startIncomingCall(false, true);
-              } else {
-                startIncomingCall(false, true);
-                triggerNativeFajrCallNow({
-                  callerName: settings.callerName || 'Fajr Wake Call',
-                  callerSubtitle: settings.callerSubtitle,
-                  ringBehavior: settings.ringBehavior,
-                  muezzin: settings.muezzin,
-                  isCallback: false,
-                }).catch(() => {});
-              }
-            });
-          }
-          return;
-        }
-        setFastFajrEndsAt(null);
-        setFastFajrSecondsLeft(null);
         setWakeBanner(null);
-        startIncomingCall(false, false);
-        return;
+        startIncomingCall();
+      } else {
+        setFastFajrSecondsLeft(Math.ceil(remainingMs / 1000));
       }
-      setFastFajrSecondsLeft(Math.ceil(remainingMs / 1000));
     };
-
     tick();
     const timer = window.setInterval(tick, 250);
     return () => window.clearInterval(timer);
-  }, [
-    androidNative,
-    fastFajrEndsAt,
-    settings.callerName,
-    settings.callerSubtitle,
-    settings.muezzin,
-    settings.ringBehavior,
-    startIncomingCall,
-  ]);
-
-  // Listen for native Android lock-screen wake triggers & check cold-start trigger
-  useEffect(() => {
-    if (!androidNative) return;
-
-    const refreshStatus = () => {
-      getNativeLockScreenStatus().then(setLockScreenStatus).catch(() => {});
-    };
-    refreshStatus();
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        refreshStatus();
-      }
-    };
-    window.addEventListener('focus', refreshStatus);
-    document.addEventListener('visibilitychange', onVisibility);
-
-    consumePendingNativeTrigger().then((pending) => {
-      if (pending) {
-        startIncomingCall(false, true);
-      }
-    });
-
-    let cleanup: (() => void) | null = null;
-    addNativeCallListener((data) => {
-      const asCallback = Boolean(data.isCallback);
-      if (data.answerImmediately) {
-        nativeServiceActiveRef.current = true;
-        setIsCallbackCall(asCallback);
-        setCallPhase('connected');
-        setCallSeconds(0);
-        setActivePhraseIndex(0);
-        answerNativeFajrCall(data.muezzin ?? settings.muezzin).catch(() => {});
-      } else {
-        startIncomingCall(asCallback, true);
-      }
-    }).then((fn) => {
-      cleanup = fn;
-    });
-
-    return () => {
-      window.removeEventListener('focus', refreshStatus);
-      document.removeEventListener('visibilitychange', onVisibility);
-      cleanup?.();
-    };
-  }, [androidNative, settings.muezzin, startIncomingCall]);
+  }, [androidNative, fastFajrEndsAt, startIncomingCall]);
 
   // URL demo trigger & audio cleanup
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('demoCall') === '1') {
-      startIncomingCall(false, false);
+    if (!androidNative && params.get('demoCall') === '1') {
+      startIncomingCall();
     }
     return () => {
       adhanAudio.stop();
     };
-  }, [startIncomingCall]);
+  }, [androidNative, startIncomingCall]);
 
   // 1-second clock tick + web fallback scheduler
   useEffect(() => {
@@ -328,23 +272,12 @@ export default function App() {
       const current = new Date();
       setNow(current);
 
-      if (callPhase === 'connected') {
-        setCallSeconds((prev) => {
-          const nextSec = prev + 1;
-          if (nativeServiceActiveRef.current) {
-            const estimatedIdx = Math.min(
-              FAJR_ADHAN_PHRASES.length - 1,
-              Math.floor(nextSec / 16)
-            );
-            setActivePhraseIndex(estimatedIdx);
-          }
-          return nextSec;
-        });
-      }
+      if (androidNative) return;
+      if (callPhase === 'connected') setCallSeconds((prev) => prev + 1);
 
       if (callPhase === 'idle') {
         if (snoozeUntil && current.getTime() >= snoozeUntil.getTime()) {
-          startIncomingCall(true, false);
+          startIncomingCall(true);
           return;
         }
 
@@ -357,7 +290,7 @@ export default function App() {
 
           if (diffMs >= 0 && diffMs < 45_000 && lastTriggeredMinuteRef.current !== minuteKey) {
             lastTriggeredMinuteRef.current = minuteKey;
-            startIncomingCall(false, false);
+            startIncomingCall();
           }
         }
       }
@@ -365,6 +298,7 @@ export default function App() {
 
     return () => window.clearInterval(interval);
   }, [
+    androidNative,
     callPhase,
     snoozeUntil,
     settings.armed,
@@ -399,27 +333,13 @@ export default function App() {
     setActivePhraseIndex(0);
     setIsMuted(false);
 
-    if (nativeServiceActiveRef.current) {
-      setNativeCallMuted(false).catch(() => {});
-      setNativeCallSpeaker(isSpeakerphone).catch(() => {});
-      answerNativeFajrCall(settings.muezzin).catch(() => {});
-    } else {
-      adhanAudio.setMuted(false);
-      adhanAudio.setSpeakerphone(isSpeakerphone);
-      adhanAudio.startAdhan(
-        settings.muezzin,
-        (phraseIdx) => setActivePhraseIndex(phraseIdx),
-        undefined
-      );
-    }
+    adhanAudio.setMuted(false);
+    adhanAudio.setSpeakerphone(isSpeakerphone);
+    adhanAudio.startAdhan(settings.muezzin, setActivePhraseIndex);
   };
 
   const handleDeclineCall = () => {
     adhanAudio.stop();
-    if (nativeServiceActiveRef.current) {
-      stopNativeFajrCall().catch(() => {});
-      nativeServiceActiveRef.current = false;
-    }
     setCallPhase('idle');
     if (settings.autoCallbackOnMiss) {
       setSnoozeUntil(new Date(Date.now() + 2 * 60_000));
@@ -428,10 +348,6 @@ export default function App() {
 
   const handleSnooze5Min = () => {
     adhanAudio.stop();
-    if (nativeServiceActiveRef.current) {
-      stopNativeFajrCall().catch(() => {});
-      nativeServiceActiveRef.current = false;
-    }
     setCallPhase('idle');
     setSnoozeUntil(new Date(Date.now() + 5 * 60_000));
   };
@@ -439,48 +355,28 @@ export default function App() {
   const handleSilenceRing = () => {
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
-    if (nativeServiceActiveRef.current) {
-      setNativeCallMuted(nextMuted).catch(() => {});
-    } else {
-      adhanAudio.setMuted(nextMuted);
-    }
+    adhanAudio.setMuted(nextMuted);
   };
 
   const handleToggleMute = () => {
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
-    if (nativeServiceActiveRef.current) {
-      setNativeCallMuted(nextMuted).catch(() => {});
-    } else {
-      adhanAudio.setMuted(nextMuted);
-    }
+    adhanAudio.setMuted(nextMuted);
   };
 
   const handleToggleSpeaker = () => {
     const nextSpeaker = !isSpeakerphone;
     setIsSpeakerphone(nextSpeaker);
-    if (nativeServiceActiveRef.current) {
-      setNativeCallSpeaker(nextSpeaker).catch(() => {});
-    } else {
-      adhanAudio.setSpeakerphone(nextSpeaker);
-    }
+    adhanAudio.setSpeakerphone(nextSpeaker);
   };
 
   const handleReplayAdhan = () => {
     setActivePhraseIndex(0);
-    if (nativeServiceActiveRef.current) {
-      answerNativeFajrCall(settings.muezzin).catch(() => {});
-    } else {
-      adhanAudio.startAdhan(settings.muezzin, (idx) => setActivePhraseIndex(idx));
-    }
+    adhanAudio.startAdhan(settings.muezzin, setActivePhraseIndex);
   };
 
   const handleConfirmAwakeAndEnd = () => {
     adhanAudio.stop();
-    if (nativeServiceActiveRef.current) {
-      stopNativeFajrCall().catch(() => {});
-      nativeServiceActiveRef.current = false;
-    }
     setCallPhase('idle');
     const current = new Date();
     const answeredLabel = formatPrayerTime(current, city.timeZone, settings.use24Hour);
@@ -490,32 +386,36 @@ export default function App() {
 
   const handleSelectCity = (newCity: CityLocation) => {
     setCity(newCity);
-    setLogs((prev) => reconcileLogsForTimezone(prev, new Date(), newCity.timeZone));
+    if (!androidNative) setLogs((prev) => reconcileLogsForTimezone(prev, new Date(), newCity.timeZone));
   };
 
-  const handleRequestPermissions = async () => {
-    await requestNativeLockScreenPermissions();
-    const updated = await getNativeLockScreenStatus();
-    setLockScreenStatus(updated);
+  const handleRequestPermissions = () => {
+    FajrCall.requestLockScreenPermissions().then(refreshNativeStatus).catch(reportNativeError);
   };
 
-  const handleRequestDndAccess = async () => {
-    await requestNativeDndAccess();
-    const updated = await getNativeLockScreenStatus();
-    setLockScreenStatus(updated);
-  };
-
-  const handleOpenBatterySettings = async () => {
-    await openNativeBatterySettings();
-    const updated = await getNativeLockScreenStatus();
-    setLockScreenStatus(updated);
+  const handleOpenBatterySettings = () => {
+    FajrCall.openBatteryOptimizationSettings().catch(reportNativeError);
   };
 
   const handleUpdateFastFajrSelection = (patch: Partial<FastFajrSelection>) => {
     setFastFajrSelection((prev) => ({ ...prev, ...patch }));
   };
 
+  const nativeVoice = {
+    callerName: settings.callerName,
+    callerSubtitle: settings.callerSubtitle,
+    muezzin: settings.muezzin,
+  };
+
   const handleStartFastFajr = () => {
+    if (androidNative) setNativeError(null);
+    if (androidNative && secondsLeft !== null) {
+      FajrCall.cancelTest().then((status) => {
+        setLockScreenStatus(status);
+        setWakeBanner(null);
+      }).catch(reportNativeError);
+      return;
+    }
     if (fastFajrEndsAt !== null) {
       setFastFajrEndsAt(null);
       setFastFajrSecondsLeft(null);
@@ -523,43 +423,45 @@ export default function App() {
       setWakeBanner(null);
       return;
     }
-    adhanAudio.primeForDelayedStart(settings.muezzin);
     const nowDate = new Date();
     const target = computeFastFajrTargetMs(fastFajrSelection, nowDate);
     const secondsUntil = Math.max(1, Math.ceil((target - nowDate.getTime()) / 1000));
     const summaryLabel = describeFastFajrSelection(fastFajrSelection);
     const delayFormatted = formatShortDelay(secondsUntil);
-
+    if (androidNative) {
+      FajrCall.scheduleTest({ ...nativeVoice, triggerAtMs: target }).then((status) => {
+        setLockScreenStatus(status);
+        setWakeBanner(`Fast Fajr test scheduled (${summaryLabel}, in ${delayFormatted}). Lock your screen now.`);
+      }).catch(reportNativeError);
+      return;
+    }
+    adhanAudio.primeForDelayedStart(settings.muezzin);
     setFastFajrEndsAt(target);
     setFastFajrSecondsLeft(secondsUntil);
-    setWakeBanner(
-      androidNative
-        ? `Fast-Fajr call armed (${summaryLabel} · in ${delayFormatted}) — lock your screen now to test the incoming wake-up call.`
-        : `Fast-Fajr test armed — incoming Fajr call will ring in ${delayFormatted}.`
-    );
+    setWakeBanner(`Fast-Fajr test armed — incoming Fajr call will ring in ${delayFormatted}.`);
   };
 
   const handleTestFajrCall = () => {
     if (androidNative) {
-      startIncomingCall(false, true);
-      triggerNativeFajrCallNow({
-        callerName: settings.callerName || 'Fajr Wake Call',
-        callerSubtitle: settings.callerSubtitle,
-        ringBehavior: settings.ringBehavior,
-        muezzin: settings.muezzin,
-        isCallback: false,
-      }).catch(() => {});
-      return;
+      setNativeError(null);
+      adhanAudio.stop();
+      setPreviewingMuezzin(null);
+      FajrCall.testNow(nativeVoice).catch(reportNativeError);
+    } else {
+      startIncomingCall();
     }
-    startIncomingCall(false, false);
   };
 
   const handleToggleArmed = () => {
     const nextArmed = !settings.armed;
     handleUpdateSettings({ armed: nextArmed });
+    if (androidNative) {
+      setWakeBanner(null);
+      return;
+    }
     setWakeBanner(
       nextArmed
-        ? `Fajr Wake-Up Call enabled — scheduled for ${formatPrayerTime(nextCall.callTime, city.timeZone, settings.use24Hour)}.`
+        ? `Fajr Wake-Up Call enabled — scheduled for ${formatPrayerTime(webNextCall.callTime, city.timeZone, settings.use24Hour)}.`
         : 'Fajr Wake-Up Call disabled — dawn wake calls are paused.'
     );
   };
@@ -568,6 +470,7 @@ export default function App() {
     androidNative &&
     lockScreenStatus !== null &&
     (!lockScreenStatus.notificationsGranted ||
+      !lockScreenStatus.channelHigh ||
       !lockScreenStatus.fullScreenAllowed ||
       !lockScreenStatus.exactAlarmAllowed);
 
@@ -589,25 +492,14 @@ export default function App() {
               <AlertTriangle className="h-5 w-5 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
               <div>
                 <p className="font-semibold text-[#F4F6FA]">
-                  Android lock-screen permissions are still needed
+                  Android alarm setup needs attention
                 </p>
                 <p className="text-xs text-[#CBD3E1] mt-0.5">
-                  Android blocks locked-screen calls until{' '}
-                  {[
-                    !lockScreenStatus?.notificationsGranted && 'Notifications',
-                    !lockScreenStatus?.fullScreenAllowed && 'Full-screen lock-screen',
-                    !lockScreenStatus?.exactAlarmAllowed && 'Exact alarms',
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}{' '}
-                  {([
-                    !lockScreenStatus?.notificationsGranted,
-                    !lockScreenStatus?.fullScreenAllowed,
-                    !lockScreenStatus?.exactAlarmAllowed,
-                  ].filter(Boolean).length === 1
-                    ? 'is'
-                    : 'are')}{' '}
-                  allowed.
+                  {!lockScreenStatus.exactAlarmAllowed
+                    ? 'Grant exact alarm access to schedule Fajr and Fast Fajr.'
+                    : !lockScreenStatus.notificationsGranted
+                      ? 'The alarm can ring. The call screen and notification controls need notifications.'
+                      : 'The alarm can ring. Enable full-screen alerts and set the Fajr notification channel to high priority for the locked-screen call.'}
                 </p>
               </div>
             </div>
@@ -617,6 +509,15 @@ export default function App() {
               className="min-h-[40px] rounded-xl bg-[#E2A856] px-4 py-2 text-xs font-semibold text-[#0B0F17] hover:bg-[#EBB669] transition-colors whitespace-nowrap shrink-0"
             >
               Fix Permissions
+            </button>
+          </div>
+        )}
+
+        {nativeError && (
+          <div role="alert" className="flex items-center justify-between gap-4 rounded-2xl border border-[#E2A856]/50 bg-[#E2A856]/12 px-4 py-3 text-sm text-[#FDE68A]">
+            <span>{nativeError}</span>
+            <button type="button" aria-label="Dismiss error" onClick={() => setNativeError(null)} className="flex h-10 w-10 shrink-0 items-center justify-center">
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         )}
@@ -648,13 +549,16 @@ export default function App() {
               city={city}
               settings={settings}
               nextCall={nextCall}
-              snoozeUntil={snoozeUntil}
+              snoozeUntil={androidNative ? nativeSnooze : snoozeUntil}
               isAndroidNative={androidNative}
               lockScreenStatus={lockScreenStatus}
               onToggleArmed={handleToggleArmed}
               onOpenCityPicker={() => setCityModalOpen(true)}
               onTestCall={handleTestFajrCall}
-              onCancelSnooze={() => setSnoozeUntil(null)}
+              onCancelSnooze={() => {
+                if (androidNative) FajrCall.cancelSnooze().then(setLockScreenStatus).catch(reportNativeError);
+                else setSnoozeUntil(null);
+              }}
             />
           </div>
 
@@ -680,23 +584,22 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onPreviewMuezzin={handlePreviewMuezzin}
           onRequestLockScreenPermissions={handleRequestPermissions}
-          onRequestDndAccess={handleRequestDndAccess}
           onOpenBatterySettings={handleOpenBatterySettings}
           fastFajrSelection={fastFajrSelection}
           onUpdateFastFajrSelection={handleUpdateFastFajrSelection}
-          fastFajrSecondsLeft={fastFajrSecondsLeft}
+          fastFajrSecondsLeft={androidNative ? secondsLeft : fastFajrSecondsLeft}
           onStartFastFajr={handleStartFastFajr}
         />
 
         {/* 7-Day Fajr Consistency */}
-        <StreakPanel logs={logs} />
+        <StreakPanel logs={visibleLogs} nativeHistory={androidNative} />
       </main>
 
       <footer className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-10 pb-6 text-xs text-[#647084] flex flex-wrap items-center justify-between gap-4 border-t border-white/8 mt-10">
         <span>Nidaa · Astronomical Fajr Wake-Up Call</span>
         <span>
           {androidNative
-            ? 'Native Android AlarmManager armed for locked-screen Fajr calls.'
+            ? 'Android schedules wake-up calls on this device.'
             : 'Keep this tab open overnight on web, or install the Android APK for locked-screen wake calls.'}
         </span>
       </footer>

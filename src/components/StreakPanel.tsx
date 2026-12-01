@@ -4,10 +4,10 @@ import { calculateStreakCount } from '../utils/callState';
 
 interface StreakPanelProps {
   logs: WakeLogEntry[];
-  onResetStreak?: () => void;
+  nativeHistory?: boolean;
 }
 
-export function StreakPanel({ logs }: StreakPanelProps) {
+export function StreakPanel({ logs, nativeHistory = false }: StreakPanelProps) {
   const streak = calculateStreakCount(logs);
   const answeredCount = logs.filter((l) => l.status === 'answered').length;
 
@@ -26,7 +26,9 @@ export function StreakPanel({ logs }: StreakPanelProps) {
             7-Day Fajr Call Consistency
           </h2>
           <p className="mt-1 text-sm text-[#9BA5B7]">
-            Answering a dawn call and confirming wake-up logs today automatically.
+            {nativeHistory
+              ? 'Answering a Fajr call records it here. Test calls are excluded.'
+              : 'Answering a dawn call and confirming wake-up logs today automatically.'}
           </p>
         </div>
 
@@ -53,6 +55,7 @@ export function StreakPanel({ logs }: StreakPanelProps) {
         {logs.map((entry) => {
           const isAnswered = entry.status === 'answered';
           const isMissed = entry.status === 'missed';
+          const isUnrecorded = entry.status === 'unrecorded';
 
           return (
             <div
@@ -60,7 +63,7 @@ export function StreakPanel({ logs }: StreakPanelProps) {
               className={`flex flex-col items-center justify-between rounded-2xl border p-3 text-center ${
                 isAnswered
                   ? 'border-[#22C55E]/35 bg-[#22C55E]/10'
-                  : isMissed
+                  : isMissed || isUnrecorded
                     ? 'border-white/8 bg-[#0B0F17]/50'
                     : 'border-[#E2A856]/30 bg-[#E2A856]/8'
               }`}
@@ -71,12 +74,14 @@ export function StreakPanel({ logs }: StreakPanelProps) {
                   <Check className="h-4 w-4 text-[#22C55E]" aria-label="Answered" />
                 ) : isMissed ? (
                   <X className="h-4 w-4 text-[#647084]" aria-label="Missed" />
+                ) : isUnrecorded ? (
+                  <span aria-label="No result">–</span>
                 ) : (
                   <Clock className="h-4 w-4 text-[#E2A856]" aria-label="Upcoming" />
                 )}
               </div>
               <span className="font-mono text-[11px] text-[#9BA5B7] tabular-nums whitespace-nowrap">
-                {isAnswered ? entry.answeredAt ?? 'Awake' : isMissed ? 'Missed' : 'Next'}
+                {isAnswered ? entry.answeredAt ?? 'Awake' : isMissed ? 'Missed' : isUnrecorded ? '–' : 'Next'}
               </span>
             </div>
           );
