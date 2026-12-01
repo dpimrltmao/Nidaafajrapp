@@ -52,21 +52,34 @@ public class FajrCallService extends Service {
     private boolean isMuted = false;
     private boolean isSpeaker = true;
     private boolean isRinging = false;
+    private Uri activeRingtoneUri = null;
+    private int ringWatchdogMisses = 0;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable ringWatchdog = new Runnable() {
         @Override
         public void run() {
             if (!isRinging) return;
-            if (systemRingtone != null && !systemRingtone.isPlaying()) {
-                try {
-                    systemRingtone.play();
-                } catch (Exception ignored) {}
+            if (systemRingtone != null) {
+                if (!systemRingtone.isPlaying()) {
+                    ringWatchdogMisses += 1;
+                    if (ringWatchdogMisses >= 2) {
+                        stopSystemRingtone();
+                        playRingtoneViaMediaPlayer(activeRingtoneUri);
+                        return;
+                    }
+                    try {
+                        systemRingtone.play();
+                    } catch (Exception ignored) {}
+                } else {
+                    ringWatchdogMisses = 0;
+                }
             }
-            mainHandler.postDelayed(this, 1000L);
+            mainHandler.postDelayed(this, 1200L);
         }
     };
 
     private int originalAlarmVolume = -1;
+    private int originalRingVolume = -1;
     private int originalInterruptionFilter = -1;
     private boolean didOverrideDnd = false;
 
@@ -101,19 +114,19 @@ public class FajrCallService extends Service {
             ensureBypassDndAndFullAlarmVolume();
             updateNotificationForConnectedCall();
             playAdhanAudio(currentMuezzin);
-            return START_STICKY;
+            return START_NOT_STICKY;
         }
 
         if (ACTION_MUTE.equals(action)) {
             isMuted = intent.getBooleanExtra("muted", false);
             applyVolume();
-            return START_STICKY;
+            return START_NOT_STICKY;
         }
 
         if (ACTION_SPEAKER.equals(action)) {
             isSpeaker = intent.getBooleanExtra("speaker", true);
             applyVolume();
-            return START_STICKY;
+            return START_NOT_STICKY;
         }
 
         // ACTION_START_CALL: Promote to foreground immediately, then wake screen & play ringtone/Adhan
@@ -136,7 +149,14 @@ public class FajrCallService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             serviceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType);
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType);
+        } catch (Exception fgsError) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.notify(NOTIFICATION_ID, notification);
+            }
+        }
 
         acquireWakeLock();
         ensureBypassDndAndFullAlarmVolume();
@@ -162,7 +182,7 @@ public class FajrCallService extends Service {
             startCallVibration();
         }
 
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void ensureBypassDndAndFullAlarmVolume() {
@@ -191,6 +211,19 @@ public class FajrCallService extends Service {
                     audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVol, 0);
                 }
             } catch (SecurityException ignored) {}
+
+            // Boost STREAM_RING too when DND access allows it so OEM Ringtone implementations are never muted
+            if (nm != null && nm.isNotificationPolicyAccessGranted()) {
+                try {
+                    if (originalRingVolume == -1) {
+                        originalRingVolume = audioManager.getStreamVolume(AudioManager.STREAM_RING);
+                    }
+                    int maxRing = audioManager.getStreamMaxVolume(AudioManager.STREAM_RING);
+                    if (!isMuted && isSpeaker) {
+                        audioManager.setStreamVolume(AudioManager.STREAM_RING, maxRing, 0);
+                    }
+                } catch (SecurityException ignored) {}
+            }
         }
     }
 
@@ -202,6 +235,13 @@ public class FajrCallService extends Service {
                 audioManager.setStreamVolume(AudioManager.STREAM_ALARM, originalAlarmVolume, 0);
             } catch (SecurityException ignored) {}
             originalAlarmVolume = -1;
+        }
+
+        if (audioManager != null && originalRingVolume >= 0) {
+            try {
+                audioManager.setStreamVolume(AudioManager.STREAM_RING, originalRingVolume, 0);
+            } catch (SecurityException ignored) {}
+            originalRingVolume = -1;
         }
 
         if (didOverrideDnd && originalInterruptionFilter != -1) {
@@ -427,6 +467,7 @@ public class FajrCallService extends Service {
 
     private void playPhoneRingtone() {
         stopMediaPlayer();
+        ringWatchdogMisses = 0;
         Uri ringtoneUri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE);
         if (ringtoneUri == null) {
             ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
@@ -434,6 +475,7 @@ public class FajrCallService extends Service {
         if (ringtoneUri == null) {
             ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
         }
+        activeRingtoneUri = ringtoneUri;
 
         // Prefer Android's system Ringtone player first so user-chosen custom/OEM ringtones always play cleanly
         if (ringtoneUri != null) {
@@ -455,7 +497,7 @@ public class FajrCallService extends Service {
                     ringtone.play();
                     applyVolume();
                     mainHandler.removeCallbacks(ringWatchdog);
-                    mainHandler.postDelayed(ringWatchdog, 1500L);
+                    mainHandler.postDelayed(ringWatchdog, 1200L);
                     return;
                 }
             } catch (Exception ignored) {
@@ -463,24 +505,38 @@ public class FajrCallService extends Service {
             }
         }
 
-        try {
-            mediaPlayer = new MediaPlayer();
-            mediaPlayer.setAudioAttributes(
-                new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            );
-            mediaPlayer.setDataSource(this, ringtoneUri);
-            mediaPlayer.setLooping(true);
-            mediaPlayer.prepare();
-            isRinging = true;
-            applyVolume();
-            mediaPlayer.start();
-        } catch (Exception e) {
-            // Final fallback to Fajr Adhan if device has no accessible ringtone
-            playAdhanAudio(currentMuezzin);
+        playRingtoneViaMediaPlayer(ringtoneUri);
+    }
+
+    private void playRingtoneViaMediaPlayer(@Nullable Uri preferredUri) {
+        Uri[] candidates = new Uri[] {
+            preferredUri,
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+        };
+        for (Uri candidate : candidates) {
+            if (candidate == null) continue;
+            try {
+                mediaPlayer = new MediaPlayer();
+                mediaPlayer.setAudioAttributes(
+                    new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                );
+                mediaPlayer.setDataSource(this, candidate);
+                mediaPlayer.setLooping(true);
+                mediaPlayer.prepare();
+                isRinging = true;
+                applyVolume();
+                mediaPlayer.start();
+                return;
+            } catch (Exception ignored) {
+                stopMediaPlayer();
+            }
         }
+        // Final fallback to Fajr Adhan if device has no accessible ringtone
+        playAdhanAudio(currentMuezzin);
     }
 
     private void playAdhanAudio(String muezzin) {

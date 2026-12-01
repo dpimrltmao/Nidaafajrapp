@@ -64,10 +64,9 @@ public class FajrCallPlugin extends Plugin {
             muezzin,
             Boolean.TRUE.equals(isCallback)
         );
-        FajrAlarmStorage.scheduleExactAlarm(ctx, triggerAtMs);
-
-        JSObject ret = new JSObject();
-        ret.put("scheduled", true);
+        boolean scheduled = FajrAlarmStorage.scheduleExactAlarm(ctx, triggerAtMs);
+        JSObject ret = buildStatusPayload(ctx);
+        ret.put("scheduled", scheduled);
         ret.put("triggerAtMs", triggerAtMs);
         call.resolve(ret);
     }
@@ -156,7 +155,10 @@ public class FajrCallPlugin extends Plugin {
 
     @PluginMethod
     public void getLockScreenStatus(PluginCall call) {
-        Context ctx = getContext();
+        call.resolve(buildStatusPayload(getContext()));
+    }
+
+    private JSObject buildStatusPayload(Context ctx) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
 
         boolean notificationsGranted = true;
@@ -193,7 +195,9 @@ public class FajrCallPlugin extends Plugin {
         ret.put("fullScreenAllowed", fullScreenAllowed);
         ret.put("dndAccessGranted", dndAccessGranted);
         ret.put("batteryOptimizationIgnored", batteryOptimizationIgnored);
-        call.resolve(ret);
+        ret.put("scheduledAtMs", FajrAlarmStorage.getScheduledTriggerAtMs(ctx));
+        ret.put("systemAlarmAtMs", FajrAlarmStorage.getSystemNextAlarmMs(ctx));
+        return ret;
     }
 
     @PluginMethod

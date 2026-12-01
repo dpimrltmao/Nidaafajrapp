@@ -3,12 +3,15 @@ import { MapPin, PhoneCall, PhoneIncoming, BellOff, Clock } from 'lucide-react';
 import type { CallSettings, CityLocation, NextFajrCallInfo } from '../types/fajr';
 import { formatPrayerTime } from '../utils/prayerTimes';
 import { MUEZZIN_PROFILES } from '../utils/adhanAudio';
+import type { LockScreenStatus } from '../utils/nativeFajrBridge';
 
 interface FajrHeroCardProps {
   city: CityLocation;
   settings: CallSettings;
   nextCall: NextFajrCallInfo;
   snoozeUntil: Date | null;
+  isAndroidNative?: boolean;
+  lockScreenStatus?: LockScreenStatus | null;
   onToggleArmed: () => void;
   onOpenCityPicker: () => void;
   onTestCall: () => void;
@@ -20,6 +23,8 @@ export function FajrHeroCard({
   settings,
   nextCall,
   snoozeUntil,
+  isAndroidNative = false,
+  lockScreenStatus = null,
   onToggleArmed,
   onOpenCityPicker,
   onTestCall,
@@ -118,11 +123,12 @@ export function FajrHeroCard({
             </p>
           </div>
 
-          <div className="flex flex-col items-start sm:items-end gap-2 shrink-0">
+          <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
             <button
               type="button"
               role="switch"
               aria-checked={settings.armed}
+              data-testid="hero-armed-switch"
               onClick={onToggleArmed}
               className={`inline-flex min-h-[44px] items-center gap-3 rounded-xl border px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E2A856] ${
                 settings.armed
@@ -135,8 +141,23 @@ export function FajrHeroCard({
               ) : (
                 <BellOff className="h-4 w-4 text-[#9BA5B7] shrink-0" aria-hidden="true" />
               )}
-              <span>{settings.armed ? 'Wake Call Armed' : 'Wake Call Paused'}</span>
+              <span>{settings.armed ? 'Fajr Call Enabled' : 'Fajr Call Disabled'}</span>
             </button>
+            <p className="text-[11px] text-[#9BA5B7] sm:text-right">
+              {!settings.armed
+                ? 'Disabled — no dawn call will ring until enabled'
+                : isAndroidNative &&
+                    lockScreenStatus &&
+                    (!lockScreenStatus.notificationsGranted ||
+                      !lockScreenStatus.fullScreenAllowed ||
+                      !lockScreenStatus.exactAlarmAllowed)
+                  ? 'Missing Android permissions — tap Fix Permissions above'
+                  : isAndroidNative &&
+                      lockScreenStatus?.systemAlarmAtMs &&
+                      lockScreenStatus.systemAlarmAtMs > Date.now()
+                    ? `Enabled · Armed in Android AlarmManager`
+                    : `Enabled · Scheduled for ${formattedCallTime}`}
+            </p>
           </div>
         </div>
 

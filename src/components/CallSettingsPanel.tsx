@@ -1,4 +1,4 @@
-import { Volume2, ShieldCheck, PhoneIncoming, Smartphone, BatteryCharging, Zap } from 'lucide-react';
+import { Volume2, ShieldCheck, PhoneIncoming, Smartphone, BatteryCharging, Zap, BellRing } from 'lucide-react';
 import type {
   AsrMethod,
   CalculationMethodId,
@@ -9,6 +9,12 @@ import type {
 import { CALCULATION_METHODS } from '../utils/prayerTimes';
 import { MUEZZIN_PROFILES } from '../utils/adhanAudio';
 import type { LockScreenStatus } from '../utils/nativeFajrBridge';
+import {
+  describeFastFajrSelection,
+  FAST_FAJR_PRESETS,
+  formatShortDelay,
+  type FastFajrSelection,
+} from '../utils/fastFajr';
 
 interface CallSettingsPanelProps {
   settings: CallSettings;
@@ -20,6 +26,8 @@ interface CallSettingsPanelProps {
   onRequestLockScreenPermissions?: () => void;
   onRequestDndAccess?: () => void;
   onOpenBatterySettings?: () => void;
+  fastFajrSelection: FastFajrSelection;
+  onUpdateFastFajrSelection: (patch: Partial<FastFajrSelection>) => void;
   fastFajrSecondsLeft?: number | null;
   onStartFastFajr?: () => void;
 }
@@ -49,9 +57,13 @@ export function CallSettingsPanel({
   onRequestLockScreenPermissions,
   onRequestDndAccess,
   onOpenBatterySettings,
+  fastFajrSelection,
+  onUpdateFastFajrSelection,
   fastFajrSecondsLeft = null,
   onStartFastFajr,
 }: CallSettingsPanelProps) {
+  const fastSelectionSummary = describeFastFajrSelection(fastFajrSelection);
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Call Behavior & Timing */}
@@ -70,6 +82,43 @@ export function CallSettingsPanel({
           <p className="mt-1 text-sm text-[#9BA5B7]">
             Configure how Nidaa calls you so your mind responds instead of dismissing an alarm.
           </p>
+        </div>
+
+        {/* Master Feature Status Toggle */}
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#0B0F17]/70 px-4 py-3.5">
+          <div className="flex items-start gap-3">
+            <BellRing
+              className={`h-4 w-4 mt-0.5 shrink-0 ${
+                settings.armed ? 'text-[#22C55E]' : 'text-[#9BA5B7]'
+              }`}
+              aria-hidden="true"
+            />
+            <div>
+              <p className="text-sm font-semibold text-[#F4F6FA]">
+                Fajr Wake-Up Call Feature
+              </p>
+              <p className="text-xs text-[#9BA5B7]">
+                {settings.armed
+                  ? 'Enabled — automatically armed to ring at your scheduled Fajr time.'
+                  : 'Disabled — Fajr wake-up calls are paused until you enable this.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.armed}
+            aria-label="Fajr Wake-Up Call Feature"
+            data-testid="settings-armed-switch"
+            onClick={() => onUpdateSettings({ armed: !settings.armed })}
+            className={`min-h-[38px] min-w-[84px] rounded-xl px-3.5 text-xs font-semibold transition-colors shrink-0 ${
+              settings.armed
+                ? 'bg-[#22C55E] text-[#052E16]'
+                : 'bg-white/10 text-[#CBD3E1] hover:bg-white/15'
+            }`}
+          >
+            {settings.armed ? 'Enabled' : 'Disabled'}
+          </button>
         </div>
 
         {/* Caller Identity */}
@@ -240,34 +289,149 @@ export function CallSettingsPanel({
           </div>
 
           {onStartFastFajr && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
-              <div className="flex items-start gap-3">
-                <Zap className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-medium text-[#F4F6FA]">
-                    Fast-Fajr Incoming Call Test (10s)
-                  </p>
-                  <p className="text-xs text-[#9BA5B7]">
-                    {fastFajrSecondsLeft !== null
-                      ? `Countdown active — incoming Fajr call will ring in ${fastFajrSecondsLeft}s.`
-                      : 'Rings a real incoming Fajr wake-up call in 10s (and plays Adhan when you answer). Lock your screen on Android during the countdown to test wake-up.'}
-                  </p>
+            <div className="py-4 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <Zap className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-medium text-[#F4F6FA]">
+                      Fast-Fajr Incoming Call Test
+                    </p>
+                    <p className="text-xs text-[#9BA5B7]">
+                      {fastFajrSecondsLeft !== null
+                        ? `Countdown active — incoming Fajr call will ring in ${formatShortDelay(fastFajrSecondsLeft)}.`
+                        : `Choose a delay or clock time to test a real incoming Fajr call (${fastSelectionSummary}). Lock your screen on Android during the countdown.`}
+                    </p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  data-testid="fast-fajr-button"
+                  onClick={onStartFastFajr}
+                  className={`min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    fastFajrSecondsLeft !== null
+                      ? 'bg-[#E2A856] text-[#0B0F17] hover:bg-[#EBB669]'
+                      : 'border border-[#E2A856]/60 bg-[#E2A856]/12 text-[#E2A856] hover:bg-[#E2A856] hover:text-[#0B0F17]'
+                  }`}
+                >
+                  {fastFajrSecondsLeft !== null
+                    ? `Incoming Call in ${formatShortDelay(fastFajrSecondsLeft)} · Cancel`
+                    : `Start Fast-Fajr (${fastSelectionSummary})`}
+                </button>
               </div>
-              <button
-                type="button"
-                data-testid="fast-fajr-button"
-                onClick={onStartFastFajr}
-                className={`min-h-[40px] rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                  fastFajrSecondsLeft !== null
-                    ? 'bg-[#E2A856] text-[#0B0F17] hover:bg-[#EBB669]'
-                    : 'border border-[#E2A856]/60 bg-[#E2A856]/12 text-[#E2A856] hover:bg-[#E2A856] hover:text-[#0B0F17]'
-                }`}
-              >
-                {fastFajrSecondsLeft !== null
-                  ? `Incoming Call in ${fastFajrSecondsLeft}s · Cancel`
-                  : 'Start Fast-Fajr (10s)'}
-              </button>
+
+              {/* Delay Presets / Custom Delay / Exact Time Selector */}
+              <div className="pl-7 space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {FAST_FAJR_PRESETS.map((preset) => {
+                    const active =
+                      fastFajrSelection.mode === 'preset' &&
+                      fastFajrSelection.presetSeconds === preset.seconds;
+                    return (
+                      <button
+                        key={preset.seconds}
+                        type="button"
+                        disabled={fastFajrSecondsLeft !== null}
+                        onClick={() =>
+                          onUpdateFastFajrSelection({
+                            mode: 'preset',
+                            presetSeconds: preset.seconds,
+                          })
+                        }
+                        className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                          active
+                            ? 'border-[#E2A856] bg-[#E2A856] text-[#0B0F17]'
+                            : 'border-white/12 bg-[#0B0F17]/70 text-[#CBD3E1] hover:border-white/25'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    disabled={fastFajrSecondsLeft !== null}
+                    onClick={() => onUpdateFastFajrSelection({ mode: 'custom_delay' })}
+                    className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                      fastFajrSelection.mode === 'custom_delay'
+                        ? 'border-[#E2A856] bg-[#E2A856] text-[#0B0F17]'
+                        : 'border-white/12 bg-[#0B0F17]/70 text-[#CBD3E1] hover:border-white/25'
+                    }`}
+                  >
+                    Custom
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={fastFajrSecondsLeft !== null}
+                    onClick={() => onUpdateFastFajrSelection({ mode: 'exact_time' })}
+                    className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                      fastFajrSelection.mode === 'exact_time'
+                        ? 'border-[#E2A856] bg-[#E2A856] text-[#0B0F17]'
+                        : 'border-white/12 bg-[#0B0F17]/70 text-[#CBD3E1] hover:border-white/25'
+                    }`}
+                  >
+                    Pick Time
+                  </button>
+                </div>
+
+                {fastFajrSelection.mode === 'custom_delay' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="fast-fajr-custom-value" className="text-xs text-[#9BA5B7]">
+                      Ring in
+                    </label>
+                    <input
+                      id="fast-fajr-custom-value"
+                      type="number"
+                      min={fastFajrSelection.customUnit === 'seconds' ? 5 : 1}
+                      max={180}
+                      disabled={fastFajrSecondsLeft !== null}
+                      value={fastFajrSelection.customValue}
+                      onChange={(e) =>
+                        onUpdateFastFajrSelection({
+                          customValue: Math.max(1, Math.min(180, Number(e.target.value) || 5)),
+                        })
+                      }
+                      className="w-20 min-h-[36px] rounded-lg border border-white/15 bg-[#0B0F17] px-2.5 py-1 font-mono text-xs text-[#F4F6FA] focus:border-[#E2A856] focus:outline-none disabled:opacity-50"
+                    />
+                    <select
+                      aria-label="Custom delay unit"
+                      disabled={fastFajrSecondsLeft !== null}
+                      value={fastFajrSelection.customUnit}
+                      onChange={(e) =>
+                        onUpdateFastFajrSelection({
+                          customUnit: e.target.value as 'seconds' | 'minutes',
+                        })
+                      }
+                      className="min-h-[36px] rounded-lg border border-white/15 bg-[#0B0F17] px-2.5 py-1 text-xs text-[#F4F6FA] focus:border-[#E2A856] focus:outline-none disabled:opacity-50"
+                    >
+                      <option value="seconds">seconds</option>
+                      <option value="minutes">minutes</option>
+                    </select>
+                  </div>
+                )}
+
+                {fastFajrSelection.mode === 'exact_time' && (
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label htmlFor="fast-fajr-exact-time" className="text-xs text-[#9BA5B7]">
+                      Test call at clock time
+                    </label>
+                    <input
+                      id="fast-fajr-exact-time"
+                      type="time"
+                      disabled={fastFajrSecondsLeft !== null}
+                      value={fastFajrSelection.exactTimeHHMM}
+                      onChange={(e) =>
+                        onUpdateFastFajrSelection({
+                          exactTimeHHMM: e.target.value,
+                        })
+                      }
+                      className="min-h-[36px] rounded-lg border border-white/15 bg-[#0B0F17] px-2.5 py-1 font-mono text-xs text-[#F4F6FA] focus:border-[#E2A856] focus:outline-none disabled:opacity-50"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

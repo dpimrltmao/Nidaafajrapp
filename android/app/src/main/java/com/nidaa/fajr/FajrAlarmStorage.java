@@ -47,7 +47,7 @@ public final class FajrAlarmStorage {
     }
 
     public static void clearScheduled(Context context) {
-        prefs(context).edit().remove(KEY_TRIGGER_AT_MS).apply();
+        prefs(context).edit().remove(KEY_TRIGGER_AT_MS).commit();
     }
 
     public static long getScheduledTriggerAtMs(Context context) {
@@ -86,9 +86,16 @@ public final class FajrAlarmStorage {
         return pending;
     }
 
-    public static void scheduleExactAlarm(Context context, long triggerAtMs) {
+    public static long getSystemNextAlarmMs(Context context) {
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (alarmManager == null) return;
+        if (alarmManager == null) return -1L;
+        AlarmManager.AlarmClockInfo next = alarmManager.getNextAlarmClock();
+        return next != null ? next.getTriggerTime() : -1L;
+    }
+
+    public static boolean scheduleExactAlarm(Context context, long triggerAtMs) {
+        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarmManager == null) return false;
 
         Intent receiverIntent = new Intent(context, FajrAlarmReceiver.class);
         receiverIntent.putExtra("callerName", getCallerName(context));
@@ -121,6 +128,7 @@ public final class FajrAlarmStorage {
         try {
             AlarmManager.AlarmClockInfo clockInfo = new AlarmManager.AlarmClockInfo(triggerAtMs, showPi);
             alarmManager.setAlarmClock(clockInfo, alarmPi);
+            return true;
         } catch (SecurityException se) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -128,7 +136,12 @@ public final class FajrAlarmStorage {
                 } else {
                     alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, alarmPi);
                 }
-            } catch (Exception ignored) {}
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        } catch (Exception e) {
+            return false;
         }
     }
 

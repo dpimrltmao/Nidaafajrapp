@@ -8,6 +8,13 @@ export interface LockScreenStatus {
   fullScreenAllowed: boolean;
   dndAccessGranted: boolean;
   batteryOptimizationIgnored: boolean;
+  scheduledAtMs?: number;
+  systemAlarmAtMs?: number;
+}
+
+export interface ScheduleCallResult extends LockScreenStatus {
+  scheduled: boolean;
+  triggerAtMs: number;
 }
 
 interface FajrCallPluginInterface {
@@ -18,7 +25,7 @@ interface FajrCallPluginInterface {
     ringBehavior: RingBehavior;
     muezzin: MuezzinId;
     isCallback: boolean;
-  }): Promise<{ scheduled: boolean; triggerAtMs: number }>;
+  }): Promise<ScheduleCallResult>;
   cancelCall(): Promise<void>;
   triggerCallNow(options: {
     callerName: string;
@@ -55,9 +62,9 @@ export async function scheduleNativeFajrCall(options: {
   ringBehavior: RingBehavior;
   muezzin: MuezzinId;
   isCallback: boolean;
-}): Promise<void> {
-  if (!isNativeAndroid()) return;
-  await FajrCall.scheduleCall(options);
+}): Promise<ScheduleCallResult | null> {
+  if (!isNativeAndroid()) return null;
+  return await FajrCall.scheduleCall(options);
 }
 
 export async function cancelNativeFajrCall(): Promise<void> {
