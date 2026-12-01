@@ -475,7 +475,7 @@ export default function App() {
       !lockScreenStatus.exactAlarmAllowed);
 
   return (
-    <div id="top" className="min-h-screen bg-[#0B0F17] text-[#F4F6FA] pb-20 md:pb-14">
+    <div id="top" className="min-h-screen bg-[#0B0F17] text-[#F4F6FA] pl-[var(--safe-left)] pr-[var(--safe-right)] pb-[calc(5rem+var(--safe-bottom))] md:pb-[calc(3.5rem+var(--safe-bottom))]">
       <TopBar
         armed={settings.armed}
         onToggleArmed={handleToggleArmed}

@@ -103,7 +103,7 @@ export function IncomingCallOverlay({
       aria-label={phase === 'ringing' ? 'Incoming Fajr Call' : 'Active Fajr Call'}
       data-testid="call-overlay"
       data-call-phase={phase}
-      className="fixed inset-0 z-50 flex flex-col justify-between bg-[#070B12] text-[#F4F6FA] px-6 py-8 sm:py-10 overflow-y-auto"
+      className="fixed inset-0 z-50 flex flex-col justify-between bg-[#070B12] text-[#F4F6FA] pl-[calc(1.5rem+var(--safe-left))] pr-[calc(1.5rem+var(--safe-right))] pt-[calc(2rem+var(--safe-top))] pb-[calc(2rem+var(--safe-bottom))] overflow-y-auto"
     >
       {/* Ambient dawn radial lighting */}
       <div

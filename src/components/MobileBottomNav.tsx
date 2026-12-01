@@ -4,7 +4,7 @@ export function MobileBottomNav() {
   return (
     <nav
       aria-label="Mobile quick sections"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/10 bg-[#0B0F17]/95 backdrop-blur-md"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-30 pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] border-t border-white/10 bg-[#0B0F17]/95 backdrop-blur-md"
     >
       <div className="grid grid-cols-4 h-14 items-center">
         <a

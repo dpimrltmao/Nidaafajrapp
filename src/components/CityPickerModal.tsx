@@ -64,7 +64,7 @@ export function CityPickerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="city-picker-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm pb-[var(--safe-bottom)] pt-[var(--safe-top)] pl-[var(--safe-left)] pr-[var(--safe-right)] sm:p-4"
     >
       <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-white/15 bg-[#121824] p-6 shadow-2xl max-h-[85vh] flex flex-col">
         <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-4">
