@@ -10,7 +10,6 @@ export const DEFAULT_SETTINGS: CallSettings = {
   ringBehavior: 'phone_then_adhan',
   muezzin: 'makkah',
   autoCallbackOnMiss: true,
-  wakeChallengeEnabled: false,
   use24Hour: false,
   method: 'ISNA',
   asrMethod: 'SHAFI',
@@ -27,8 +26,8 @@ export function createWakeChallenge(seed?: number): WakeChallenge {
   const a = (s % 7) + 12; // 12..18
   const b = ((Math.floor(s / 7)) % 8) + 6; // 6..13
   const answer = a + b;
-  const rawChoices = new Set<number>([answer, answer - 2, answer + 3, answer + 1]);
-  const choices = Array.from(rawChoices).sort((x, y) => x - y);
+  const choices = [answer - 2, answer + 3, answer + 1];
+  choices.splice((Math.floor(s / 56) % 4), 0, answer);
   return {
     prompt: `${a} + ${b}`,
     answer,
@@ -99,14 +98,15 @@ export function recordTodayFajrAnswered(
   logs: WakeLogEntry[],
   now: Date,
   timeZone: string,
-  answeredTimeLabel: string
+  answeredTimeLabel: string,
+  status: 'answered' | 'confirmed' = 'answered'
 ): WakeLogEntry[] {
   const reconciled = reconcileLogsForTimezone(logs, now, timeZone);
   const { dateKey } = getLocalDateParts(now, timeZone);
 
   return reconciled.map((item) =>
     item.dateKey === dateKey
-      ? { ...item, status: 'answered', answeredAt: answeredTimeLabel }
+      ? { ...item, status, answeredAt: answeredTimeLabel }
       : item
   );
 }
@@ -118,7 +118,7 @@ export function calculateStreakCount(logs: WakeLogEntry[]): number {
     if (entry.status === 'upcoming') {
       continue;
     }
-    if (entry.status === 'answered') {
+    if (entry.status === 'answered' || entry.status === 'confirmed') {
       streak += 1;
     } else {
       break;

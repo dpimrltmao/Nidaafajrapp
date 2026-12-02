@@ -1,51 +1,26 @@
 import { PhoneCall } from 'lucide-react';
+import { AppNavigation } from './AppNavigation';
+import type { AppTab } from '../utils/appNavigation';
 
 interface TopBarProps {
+  activeTab: AppTab;
   armed: boolean;
   onToggleArmed: () => void;
   onTestCall: () => void;
 }
 
-export function TopBar({ armed, onToggleArmed, onTestCall }: TopBarProps) {
+export function TopBar({ activeTab, armed, onToggleArmed, onTestCall }: TopBarProps) {
   return (
     <header className="sticky top-0 z-30 pt-[var(--safe-top)] border-b border-white/8 bg-[#0B0F17]/90 backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 lg:px-8">
         <a
-          href="#top"
+          href="#tab/schedule"
           className="font-display text-xl font-semibold tracking-tight text-[#F4F6FA] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E2A856]"
         >
           Nidaa
         </a>
 
-        <nav
-          aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#9BA5B7]"
-        >
-          <a
-            href="#schedule"
-            className="hover:text-[#F4F6FA] transition-colors whitespace-nowrap shrink-0 py-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E2A856]"
-          >
-            Schedule
-          </a>
-          <a
-            href="#call-setup"
-            className="hover:text-[#F4F6FA] transition-colors whitespace-nowrap shrink-0 py-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E2A856]"
-          >
-            Call Setup
-          </a>
-          <a
-            href="#muezzin"
-            className="hover:text-[#F4F6FA] transition-colors whitespace-nowrap shrink-0 py-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E2A856]"
-          >
-            Muezzin
-          </a>
-          <a
-            href="#streak"
-            className="hover:text-[#F4F6FA] transition-colors whitespace-nowrap shrink-0 py-1 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E2A856]"
-          >
-            Streak
-          </a>
-        </nav>
+        <AppNavigation activeTab={activeTab} />
 
         <div className="flex items-center gap-2.5 shrink-0">
           <button

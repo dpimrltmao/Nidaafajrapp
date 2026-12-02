@@ -21,11 +21,12 @@ final class FajrAlarmStorage {
     static final String ID = "sessionId";
     static final String SLOT = "slot";
     static final String DAILY = "daily";
-    static final String SNOOZE = "snooze";
+    static final String CALLBACK = "callback";
     static final String TEST = "test";
-    static final String TEST_SNOOZE = "testSnooze";
-    private static final String[] FOLLOW_UP_SLOTS = {SNOOZE, TEST, TEST_SNOOZE};
-    private static final String[] SLOTS = {DAILY, SNOOZE, TEST, TEST_SNOOZE};
+    private static final String LEGACY_SNOOZE = "snooze";
+    private static final String LEGACY_TEST_SNOOZE = "testSnooze";
+    private static final String[] FOLLOW_UP_SLOTS = {CALLBACK, TEST};
+    private static final String[] SLOTS = {DAILY, CALLBACK, TEST};
     private static final long MAX_LATENESS = 120_000;
 
     record Voice(String name, String subtitle, String muezzin) {
@@ -40,7 +41,7 @@ final class FajrAlarmStorage {
     }
 
     record Alarm(String id, String slot, long at, String date, Voice voice, boolean callback) {
-        boolean test() { return TEST.equals(slot) || TEST_SNOOZE.equals(slot); }
+        boolean test() { return TEST.equals(slot); }
     }
 
     private FajrAlarmStorage() {}
@@ -60,7 +61,7 @@ final class FajrAlarmStorage {
             .putBoolean("callback", callback).commit();
         if (!saved) return false;
         cancelLegacy(ctx);
-        if (!enabled) cancel(ctx, SNOOZE);
+        if (!enabled || !callback) cancel(ctx, CALLBACK);
         reconcile(ctx, false);
         return true;
     }
@@ -83,6 +84,8 @@ final class FajrAlarmStorage {
             return;
         }
         if (restore) {
+            cancel(ctx, LEGACY_SNOOZE);
+            cancel(ctx, LEGACY_TEST_SNOOZE);
             for (String slot : FOLLOW_UP_SLOTS) {
                 Alarm saved = read(p, slot);
                 if (saved == null) continue;
@@ -130,9 +133,9 @@ final class FajrAlarmStorage {
     private static int requestCode(String slot) {
         return switch (slot) {
             case DAILY -> 5043;
-            case SNOOZE -> 5044;
+            case CALLBACK, LEGACY_SNOOZE -> 5044;
             case TEST -> 5045;
-            case TEST_SNOOZE -> 5046;
+            case LEGACY_TEST_SNOOZE -> 5046;
             default -> throw new IllegalArgumentException("Unknown alarm slot");
         };
     }
@@ -170,7 +173,7 @@ final class FajrAlarmStorage {
     }
 
     static synchronized Alarm claim(Context ctx, String slot, String id) {
-        if (id == null || !(DAILY.equals(slot) || SNOOZE.equals(slot) || TEST.equals(slot) || TEST_SNOOZE.equals(slot))) return null;
+        if (id == null || !(DAILY.equals(slot) || CALLBACK.equals(slot) || TEST.equals(slot))) return null;
         SharedPreferences p = prefs(ctx);
         Alarm alarm = read(p, slot);
         long now = System.currentTimeMillis();
@@ -180,7 +183,7 @@ final class FajrAlarmStorage {
         boolean stale = now - alarm.at() > MAX_LATENESS;
         if (DAILY.equals(slot) && !stale) {
             update.putString("lastDate", alarm.date());
-            cancel(ctx, SNOOZE);
+            cancel(ctx, CALLBACK);
         }
         if (!update.commit()) return null;
         remove(ctx, alarm);
@@ -217,12 +220,20 @@ final class FajrAlarmStorage {
         return exactAllowed(ctx) && alarm != null && alarm.at() > System.currentTimeMillis() ? alarm.at() : 0;
     }
 
-    static synchronized void recordOutcome(Context ctx, Alarm alarm, boolean answered) {
+    static synchronized void recordOutcome(Context ctx, Alarm alarm, FajrWakeSession.Outcome outcome) {
         if (alarm.test()) return;
         SharedPreferences p = prefs(ctx);
         String key = "history:" + alarm.date();
-        if (!answered && p.getLong(key, 0) > 0) return;
-        SharedPreferences.Editor update = p.edit().putLong(key, answered ? System.currentTimeMillis() : -1);
+        long previous = p.getLong(key, -1);
+        if (outcome == FajrWakeSession.Outcome.MISSED && previous != -1) return;
+        // Keep existing answers and misses readable. A negative timestamp records a Decline confirmation.
+        long now = System.currentTimeMillis();
+        long value = switch (outcome) {
+            case ANSWERED -> now;
+            case CONFIRMED -> -now;
+            case MISSED -> -1;
+        };
+        SharedPreferences.Editor update = p.edit().putLong(key, value);
         p.getAll().keySet().stream().filter(old -> old.startsWith("history:")).sorted(java.util.Comparator.reverseOrder())
             .skip(13).filter(old -> !old.equals(key)).forEach(update::remove);
         update.commit();
@@ -234,8 +245,10 @@ final class FajrAlarmStorage {
         p.getAll().entrySet().stream().filter(entry -> entry.getKey().startsWith("history:"))
             .sorted((a, b) -> b.getKey().compareTo(a.getKey())).limit(14).forEach(entry -> {
                 try {
+                    long value = (Long) entry.getValue();
                     result.put(new JSONObject().put("dateKey", entry.getKey().substring(8))
-                        .put("answeredAtMs", entry.getValue()));
+                        .put("status", value > 0 ? "answered" : value < -1 ? "confirmed" : "missed")
+                        .put("atMs", value == -1 ? 0 : Math.abs(value)));
                 } catch (JSONException exception) {
                     throw new IllegalStateException(exception);
                 }

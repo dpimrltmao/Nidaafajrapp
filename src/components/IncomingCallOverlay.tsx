@@ -7,7 +7,6 @@ import {
   MicOff,
   Mic,
   RotateCcw,
-  Clock,
   ChevronRight,
 } from 'lucide-react';
 import type { CallPhase, CallSettings, CityLocation, RingBehavior } from '../types/fajr';
@@ -26,10 +25,9 @@ interface IncomingCallOverlayProps {
   callSeconds: number;
   isMuted: boolean;
   isSpeakerphone: boolean;
-  isCallback: boolean;
   onAnswer: () => void;
   onDecline: () => void;
-  onSnooze5Min: () => void;
+  onEnd: () => void;
   onSilenceRing: () => void;
   onToggleMute: () => void;
   onToggleSpeaker: () => void;
@@ -48,10 +46,9 @@ export function IncomingCallOverlay({
   callSeconds,
   isMuted,
   isSpeakerphone,
-  isCallback,
   onAnswer,
   onDecline,
-  onSnooze5Min,
+  onEnd,
   onSilenceRing,
   onToggleMute,
   onToggleSpeaker,
@@ -64,14 +61,16 @@ export function IncomingCallOverlay({
   const [challengeError, setChallengeError] = useState(false);
 
   useEffect(() => {
-    if (phase === 'ringing') {
-      setSlideValue(0);
+    if (phase === 'ringing') setSlideValue(0);
+    if (phase === 'quiz') {
+      setChallenge((current) => current ?? createWakeChallenge());
+    } else {
       setChallenge(null);
       setChallengeError(false);
     }
   }, [phase]);
 
-  if (phase !== 'ringing' && phase !== 'connected') return null;
+  if (phase === 'idle') return null;
 
   const muezzin = MUEZZIN_PROFILES[settings.muezzin];
   const currentPhrase = FAJR_ADHAN_PHRASES[activePhraseIndex] ?? FAJR_ADHAN_PHRASES[0];
@@ -87,20 +86,11 @@ export function IncomingCallOverlay({
     }
   };
 
-  const handleEndButtonClick = () => {
-    if (settings.wakeChallengeEnabled && !challenge) {
-      setChallenge(createWakeChallenge());
-      setChallengeError(false);
-      return;
-    }
-    onConfirmAwakeAndEnd();
-  };
-
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={phase === 'ringing' ? 'Incoming Fajr Call' : 'Active Fajr Call'}
+      aria-label={phase === 'quiz' ? 'Wake-up quiz' : phase === 'ringing' ? 'Incoming Fajr Call' : 'Active Fajr Call'}
       data-testid="call-overlay"
       data-call-phase={phase}
       className="fixed inset-0 z-50 flex flex-col justify-between bg-[#070B12] text-[#F4F6FA] pl-[calc(1.5rem+var(--safe-left))] pr-[calc(1.5rem+var(--safe-right))] pt-[calc(2rem+var(--safe-top))] pb-[calc(2rem+var(--safe-bottom))] overflow-y-auto"
@@ -152,12 +142,10 @@ export function IncomingCallOverlay({
 
         <p className="mt-5 text-xs font-medium tracking-wide text-[#E2A856]">
           {phase === 'ringing'
-            ? isCallback
-              ? 'Incoming Callback · Answer for Fajr Adhan'
-              : (activeRingBehavior ?? settings.ringBehavior) === 'direct_adhan'
-                ? 'Incoming Call · Fajr Adhan Playing'
-                : 'Incoming Audio Call · Answer to hear Adhan'
-            : 'Call Connected · Fajr Adhan'}
+            ? (activeRingBehavior ?? settings.ringBehavior) === 'direct_adhan'
+              ? 'Incoming Call · Fajr Adhan Playing'
+              : 'Incoming Audio Call · Answer to hear Adhan'
+            : phase === 'quiz' ? 'Confirm you’re awake' : 'Call Connected · Fajr Adhan'}
         </p>
 
         <h2 className="mt-1 font-display text-3xl sm:text-4xl font-semibold text-[#F4F6FA]">
@@ -207,41 +195,31 @@ export function IncomingCallOverlay({
               </p>
             </div>
 
-            {/* Optional Wake-Up Verification Prompt */}
-            {challenge && (
-              <div
-                role="region"
-                aria-label="Wake verification challenge"
-                className="rounded-2xl border border-[#E2A856]/40 bg-[#1B2333] p-4 space-y-3"
-              >
-                <p className="text-sm font-semibold text-[#F4F6FA]">
-                  Confirm you&apos;re awake to end call: <span className="font-mono text-[#E2A856]">{challenge.prompt} = ?</span>
-                </p>
-                {challengeError && (
-                  <p className="text-xs text-[#FCA5A5]">
-                    Not quite — try again to confirm you&apos;re awake.
-                  </p>
-                )}
-                <div className="grid grid-cols-4 gap-2">
-                  {challenge.choices.map((choice) => (
-                    <button
-                      key={choice}
-                      type="button"
-                      onClick={() => {
-                        if (verifyWakeChallenge(challenge, choice)) {
-                          onConfirmAwakeAndEnd();
-                        } else {
-                          setChallengeError(true);
-                        }
-                      }}
-                      className="min-h-[44px] rounded-xl border border-white/15 bg-[#0B0F17] font-mono text-sm font-semibold text-[#F4F6FA] hover:border-[#E2A856] hover:bg-[#E2A856] hover:text-[#0B0F17] transition-colors"
-                    >
-                      {choice}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+          </div>
+        )}
+
+        {phase === 'quiz' && challenge && (
+          <div role="region" aria-label="Wake verification challenge"
+            className="rounded-2xl border border-[#E2A856]/40 bg-[#1B2333] p-4 space-y-3">
+            <p className="text-sm font-semibold text-[#F4F6FA]">
+              Choose the correct answer to finish:
+              <span className="block pt-2 font-mono text-2xl text-[#E2A856]">{challenge.prompt} = ?</span>
+            </p>
+            <p role="status" className="text-xs text-[#FCA5A5]">
+              {challengeError ? 'Not quite. Try again.' : ''}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {challenge.choices.map((choice) => (
+                <button key={choice} type="button"
+                  onClick={() => {
+                    if (verifyWakeChallenge(challenge, choice)) onConfirmAwakeAndEnd();
+                    else setChallengeError(true);
+                  }}
+                  className="min-h-[48px] rounded-xl border border-white/15 bg-[#0B0F17] font-mono text-base font-semibold text-[#F4F6FA] hover:border-[#E2A856] focus-visible:outline-2 focus-visible:outline-[#E2A856]">
+                  {choice}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -250,19 +228,7 @@ export function IncomingCallOverlay({
       <div className="relative z-10 mx-auto w-full max-w-md space-y-6">
         {phase === 'ringing' ? (
           <>
-            {/* Secondary Call Actions: Remind in 5m & Silence */}
-            <div className="flex items-center justify-center gap-8">
-              <button
-                type="button"
-                onClick={onSnooze5Min}
-                className="flex flex-col items-center gap-1.5 min-h-[44px] min-w-[72px] text-[#CBD3E1] hover:text-[#F4F6FA] transition-colors"
-              >
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10">
-                  <Clock className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <span className="text-xs font-medium">Remind 5m</span>
-              </button>
-
+            <div className="flex items-center justify-center">
               <button
                 type="button"
                 onClick={onSilenceRing}
@@ -343,7 +309,7 @@ export function IncomingCallOverlay({
               </div>
             </div>
           </>
-        ) : (
+        ) : phase === 'connected' ? (
           <div className="space-y-6">
             {/* Active In-Call 3-Button Grid */}
             <div className="grid grid-cols-3 gap-4 max-w-xs mx-auto">
@@ -405,19 +371,15 @@ export function IncomingCallOverlay({
             <div className="flex flex-col items-center gap-2">
               <button
                 type="button"
-                onClick={handleEndButtonClick}
+                onClick={onEnd}
                 className="inline-flex min-h-[56px] w-full max-w-xs items-center justify-center gap-2.5 rounded-full bg-[#EF4444] px-6 py-3.5 text-sm font-semibold text-white shadow-lg transition-transform hover:bg-[#F87171] active:scale-[0.98]"
               >
                 <PhoneOff className="h-5 w-5" aria-hidden="true" />
-                <span>
-                  {settings.wakeChallengeEnabled && !challenge
-                    ? 'Solve Wake Check to End Call'
-                    : "End Call · I'm Awake"}
-                </span>
+                <span>End Call</span>
               </button>
             </div>
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   );

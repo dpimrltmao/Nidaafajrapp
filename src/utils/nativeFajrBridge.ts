@@ -9,8 +9,8 @@ export interface LockScreenStatus {
   batteryOptimizationIgnored: boolean;
   scheduledAtMs: number;
   testAtMs: number;
-  snoozeAtMs: number;
-  history: Array<{ dateKey: string; answeredAtMs: number }>;
+  callbackAtMs: number;
+  history: Array<{ dateKey: string; status: 'answered' | 'confirmed' | 'missed'; atMs: number }>;
 }
 
 interface Voice {
@@ -32,7 +32,7 @@ interface FajrCallPlugin {
   scheduleTest(options: Voice & { triggerAtMs: number }): Promise<LockScreenStatus>;
   testNow(options: Voice): Promise<void>;
   cancelTest(): Promise<LockScreenStatus>;
-  cancelSnooze(): Promise<LockScreenStatus>;
+  cancelCallback(): Promise<LockScreenStatus>;
   getLockScreenStatus(): Promise<LockScreenStatus>;
   requestLockScreenPermissions(): Promise<void>;
   openBatteryOptimizationSettings(): Promise<void>;

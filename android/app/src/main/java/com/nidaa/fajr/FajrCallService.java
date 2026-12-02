@@ -28,13 +28,13 @@ import androidx.core.content.ContextCompat;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 public class FajrCallService extends Service {
     static final String ANSWER = "com.nidaa.fajr.ANSWER";
-    static final String DISMISS = "com.nidaa.fajr.DISMISS";
-    static final String SNOOZE = "com.nidaa.fajr.SNOOZE";
+    static final String DECLINE = "com.nidaa.fajr.DECLINE";
     static final String END = "com.nidaa.fajr.END";
     static final String CHANNEL = "nidaa_fajr_alarm_v3";
     private static final int NOTIFICATION_ID = 5140;
@@ -51,14 +51,16 @@ public class FajrCallService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FajrAlarmStorage.Alarm session;
-    private boolean answered;
+    private FajrWakeSession wakeSession;
+    private boolean adhanPlaying;
     private int latestStartId;
     private MediaPlayer player;
     private Vibrator vibrator;
     private PowerManager.WakeLock wakeLock;
-    private final Runnable timeout = () -> finishSession(true);
+    private final Runnable ringTimeout = () -> finishSession(true);
 
     static boolean start(Context ctx, FajrAlarmStorage.Alarm alarm, boolean openNow) {
+        if (current != null && !FajrAlarmStorage.DAILY.equals(alarm.slot())) return false;
         synchronized (pending) {
             pending.put(alarm.id(), alarm);
         }
@@ -70,7 +72,7 @@ public class FajrCallService extends Service {
             synchronized (pending) {
                 pending.remove(alarm.id());
             }
-            FajrAlarmStorage.recordOutcome(ctx, alarm, false);
+            FajrAlarmStorage.recordOutcome(ctx, alarm, FajrWakeSession.Outcome.MISSED);
             Log.w("NidaaAlarm", "Could not start wake-up service", exception);
             return false;
         }
@@ -92,8 +94,12 @@ public class FajrCallService extends Service {
             ? current.session : null;
     }
 
-    static boolean isAnswered(String id) {
-        return active(id) != null && current.answered;
+    static FajrWakeSession wakeSession(String id) {
+        return active(id) == null ? null : current.wakeSession;
+    }
+
+    static boolean isAdhanPlaying(String id) {
+        return active(id) != null && current.adhanPlaying;
     }
 
     static void observe(Runnable listener) { listeners.add(listener); }
@@ -102,18 +108,19 @@ public class FajrCallService extends Service {
     static void act(String id, String action) {
         if (active(id) == null) return;
         FajrCallService service = current;
-        if (ANSWER.equals(action) && !service.answered) service.answer();
-        else if (DISMISS.equals(action) && !service.answered) service.finishSession(true);
-        else if (END.equals(action) && service.answered) service.finishSession(false);
-        else if (SNOOZE.equals(action) && !service.answered) {
-            FajrAlarmStorage.Alarm alarm = service.session;
-            String slot = alarm.test() ? FajrAlarmStorage.TEST_SNOOZE : FajrAlarmStorage.SNOOZE;
-            boolean scheduled = FajrAlarmStorage.schedule(service, slot,
-                System.currentTimeMillis() + 5 * 60_000, alarm.date(), alarm.voice(), false);
-            if (scheduled) service.finishSession(false);
-            else android.widget.Toast.makeText(service, "Snooze unavailable. Check exact alarm access.",
-                android.widget.Toast.LENGTH_LONG).show();
+        if (ANSWER.equals(action) || DECLINE.equals(action)) {
+            if (service.wakeSession.beginAdhan(ANSWER.equals(action))) service.startAdhan();
+        } else if (END.equals(action) && service.wakeSession.phase() == FajrWakeSession.Phase.ADHAN) {
+            service.wakeSession.showQuiz();
+            service.updateNotification();
+            notifyObservers();
         }
+    }
+
+    static void selectAnswer(String id, int choice) {
+        if (active(id) == null || current.wakeSession.phase() != FajrWakeSession.Phase.QUIZ) return;
+        if (current.wakeSession.select(choice)) current.finishSession(false);
+        else notifyObservers();
     }
 
     @Override
@@ -134,13 +141,15 @@ public class FajrCallService extends Service {
                     android.widget.Toast.makeText(this, "A wake-up call is already active.",
                         android.widget.Toast.LENGTH_SHORT).show();
                 }
-                FajrAlarmStorage.recordOutcome(this, next, false);
+                FajrAlarmStorage.recordOutcome(this, next, FajrWakeSession.Outcome.MISSED);
                 return START_NOT_STICKY;
             }
             // The actual daily alarm takes precedence over a test or a follow-up.
+            FajrAlarmStorage.recordOutcome(this, session, wakeSession.outcome());
             clearSession();
         }
         session = next;
+        wakeSession = new FajrWakeSession(new Random());
         current = this;
         createChannel(this);
         try {
@@ -155,7 +164,7 @@ public class FajrCallService extends Service {
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nidaa:WakeCall");
         wakeLock.acquire(RING_LIMIT + ADHAN_LIMIT + 5_000);
         ring();
-        handler.postDelayed(timeout, RING_LIMIT);
+        handler.postDelayed(ringTimeout, RING_LIMIT);
         if (intent.getBooleanExtra("openNow", false)) {
             // Only requested by the Test Call button while the app is in the foreground.
             try {
@@ -181,24 +190,32 @@ public class FajrCallService extends Service {
 
     private android.app.Notification notification() {
         PendingIntent open = PendingIntent.getActivity(this, 0, activityIntent(), FLAGS);
+        FajrWakeSession.Phase phase = wakeSession.phase();
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setContentTitle(session.test() ? "Nidaa · Test Call" : "Nidaa · Fajr wake-up")
-            .setContentText(answered ? "Playing the Adhan" : "Incoming wake-up call")
+            .setContentText(switch (phase) {
+                case RINGING -> "Incoming wake-up call";
+                case ADHAN -> "Playing the Adhan";
+                default -> "Solve the maths quiz to confirm you’re awake";
+            })
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open);
-        if (answered) {
-            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "End", action(END));
-        } else {
+        if (phase == FajrWakeSession.Phase.RINGING) {
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()) {
                 builder.setFullScreenIntent(open, true);
             }
             builder.addAction(android.R.drawable.ic_menu_call, "Answer", action(ANSWER))
-                .addAction(android.R.drawable.ic_menu_recent_history, "Snooze", action(SNOOZE))
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", action(DISMISS));
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline",
+                    PendingIntent.getActivity(this, 0, activityIntent().setAction(DECLINE), FLAGS));
+        } else if (phase == FajrWakeSession.Phase.ADHAN) {
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "End",
+                PendingIntent.getActivity(this, 0, activityIntent().setAction(END), FLAGS));
+        } else {
+            builder.addAction(android.R.drawable.ic_menu_view, "Open quiz", open);
         }
         return builder.build();
     }
@@ -227,26 +244,28 @@ public class FajrCallService extends Service {
         }
     }
 
-    private void answer() {
-        answered = true;
-        FajrAlarmStorage.recordOutcome(this, session, true);
-        handler.removeCallbacks(timeout);
-        stopAudio();
+    private void updateNotification() {
         try {
             getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, notification());
         } catch (RuntimeException exception) {
-            Log.w("NidaaAlarm", "Could not update Adhan notification", exception);
+            Log.w("NidaaAlarm", "Could not update wake-up notification", exception);
         }
+    }
+
+    private void startAdhan() {
+        handler.removeCallbacks(ringTimeout);
+        stopAudio();
         int audio = switch (session.voice().muezzin()) {
             case "madinah" -> R.raw.adhan_madinah;
             case "alaqsa", "dawn_chime" -> R.raw.adhan_fajr;
             default -> R.raw.adhan_makkah;
         };
-        if (!play(audio, false, null, () -> finishSession(false))) {
+        if (!play(audio, false, null, this::adhanFinished)) {
             android.widget.Toast.makeText(this, "Unable to play the bundled Adhan.", android.widget.Toast.LENGTH_LONG).show();
-            finishSession(false);
+            adhanFinished();
             return;
         }
+        adhanPlaying = true;
         if ("dawn_chime".equals(session.voice().muezzin())) {
             MediaPlayer fading = player;
             fading.setVolume(0.1f, 0.1f);
@@ -257,7 +276,20 @@ public class FajrCallService extends Service {
                 }, step * 500L);
             }
         }
-        handler.postDelayed(timeout, ADHAN_LIMIT);
+        handler.postDelayed(this::adhanFinished, ADHAN_LIMIT);
+        updateNotification();
+        notifyObservers();
+    }
+
+    private void adhanFinished() {
+        if (session == null) return;
+        handler.removeCallbacksAndMessages(null);
+        stopAudio();
+        releaseWakeLock();
+        wakeSession.showQuiz();
+        // The quiz needs no media foreground service once audio has finished.
+        stopForeground(STOP_FOREGROUND_DETACH);
+        updateNotification();
         notifyObservers();
     }
 
@@ -283,7 +315,7 @@ public class FajrCallService extends Service {
             }
             candidate.setLooping(looping);
             candidate.setOnCompletionListener(completed -> {
-                if (player == completed) finishSession(false);
+                if (player == completed) adhanFinished();
             });
             candidate.setOnErrorListener((failed, what, extra) -> {
                 if (player == failed) {
@@ -306,6 +338,7 @@ public class FajrCallService extends Service {
     }
 
     private void stopAudio() {
+        adhanPlaying = false;
         if (vibrator != null) vibrator.cancel();
         if (player != null) {
             player.release();
@@ -314,25 +347,30 @@ public class FajrCallService extends Service {
     }
 
     private void finishSession(boolean allowCallback) {
-        if (session != null && !answered) {
-            FajrAlarmStorage.recordOutcome(this, session, false);
+        if (session != null) {
+            FajrAlarmStorage.recordOutcome(this, session, wakeSession.outcome());
             if (allowCallback && session.callback() && FajrAlarmStorage.DAILY.equals(session.slot())) {
-                FajrAlarmStorage.schedule(this, FajrAlarmStorage.SNOOZE, System.currentTimeMillis() + 120_000,
+                FajrAlarmStorage.schedule(this, FajrAlarmStorage.CALLBACK, System.currentTimeMillis() + 120_000,
                     session.date(), session.voice(), false);
             }
         }
         clearSession();
         stopForeground(STOP_FOREGROUND_REMOVE);
+        getSystemService(NotificationManager.class).cancel(NOTIFICATION_ID);
         stopSelf(latestStartId);
+    }
+
+    private void releaseWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        wakeLock = null;
     }
 
     private void clearSession() {
         handler.removeCallbacksAndMessages(null);
         stopAudio();
-        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-        wakeLock = null;
+        releaseWakeLock();
         session = null;
-        answered = false;
+        wakeSession = null;
         if (current == this) current = null;
         notifyObservers();
     }
@@ -342,6 +380,10 @@ public class FajrCallService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (session != null) {
+            FajrAlarmStorage.recordOutcome(this, session, wakeSession.outcome());
+            getSystemService(NotificationManager.class).cancel(NOTIFICATION_ID);
+        }
         clearSession();
         super.onDestroy();
     }

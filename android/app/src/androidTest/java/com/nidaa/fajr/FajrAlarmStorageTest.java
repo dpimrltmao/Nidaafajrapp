@@ -16,39 +16,36 @@ public class FajrAlarmStorageTest {
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final FajrAlarmStorage.Voice voice = new FajrAlarmStorage.Voice("Fajr", "Adhan", "makkah");
 
-    @Test public void testAndSnoozeSchedulingPreserveDailyRegistration() {
+    @Test public void testAndCallbackSchedulingPreserveDailyRegistration() {
         // The test device needs Android's Alarms & reminders access for this package.
         assumeTrue(FajrAlarmStorage.exactAllowed(context));
         String daily = FajrAlarmStorage.DAILY;
         String test = FajrAlarmStorage.TEST;
-        String snooze = FajrAlarmStorage.SNOOZE;
-        String testSnooze = FajrAlarmStorage.TEST_SNOOZE;
+        String callback = FajrAlarmStorage.CALLBACK;
         long now = System.currentTimeMillis();
         try {
             assertTrue(FajrAlarmStorage.schedule(context, daily, now + 360_000, "2026-12-02", voice, false));
             assertTrue(FajrAlarmStorage.schedule(context, test, now + 60_000, "", voice, false));
-            assertTrue(FajrAlarmStorage.schedule(context, testSnooze, now + 90_000, "", voice, false));
-            assertTrue(FajrAlarmStorage.schedule(context, snooze, now + 120_000, "2026-12-01", voice, false));
+            assertTrue(FajrAlarmStorage.schedule(context, callback, now + 120_000, "2026-12-01", voice, false));
             assertNull(FajrAlarmStorage.claim(context, daily, "obsolete-session"));
             FajrAlarmStorage.cancel(context, test);
             assertEquals(now + 360_000, FajrAlarmStorage.scheduledAt(context, daily));
-            assertEquals(now + 120_000, FajrAlarmStorage.scheduledAt(context, snooze));
-            assertEquals(now + 90_000, FajrAlarmStorage.scheduledAt(context, testSnooze));
+            assertEquals(now + 120_000, FajrAlarmStorage.scheduledAt(context, callback));
             assertEquals(0, FajrAlarmStorage.scheduledAt(context, test));
         } finally {
             // Run on a fresh test installation so the test never replaces a user's schedule.
-            for (String slot : new String[]{daily, test, snooze, testSnooze}) {
+            for (String slot : new String[]{daily, test, callback}) {
                 FajrAlarmStorage.cancel(context, slot);
             }
         }
     }
 
-    @Test public void answeringOrMissingATestDoesNotWriteHistory() {
+    @Test public void testOutcomesNeverWriteWakeHistory() {
         String before = FajrAlarmStorage.history(context).toString();
-        for (String slot : new String[]{FajrAlarmStorage.TEST, FajrAlarmStorage.TEST_SNOOZE}) {
-            FajrAlarmStorage.Alarm test = new FajrAlarmStorage.Alarm("test", slot, 0, "2026-12-02", voice, false);
-            FajrAlarmStorage.recordOutcome(context, test, false);
-            FajrAlarmStorage.recordOutcome(context, test, true);
+        FajrAlarmStorage.Alarm test = new FajrAlarmStorage.Alarm(
+            "test", FajrAlarmStorage.TEST, 0, "2026-12-02", voice, false);
+        for (FajrWakeSession.Outcome outcome : FajrWakeSession.Outcome.values()) {
+            FajrAlarmStorage.recordOutcome(context, test, outcome);
         }
         assertEquals(before, FajrAlarmStorage.history(context).toString());
     }

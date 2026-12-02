@@ -9,26 +9,26 @@ interface FajrHeroCardProps {
   city: CityLocation;
   settings: CallSettings;
   nextCall: NextFajrCallInfo;
-  snoozeUntil: Date | null;
+  callbackUntil: Date | null;
   isAndroidNative?: boolean;
   lockScreenStatus?: LockScreenStatus | null;
   onToggleArmed: () => void;
   onOpenCityPicker: () => void;
   onTestCall: () => void;
-  onCancelSnooze: () => void;
+  onCancelCallback: () => void;
 }
 
 export function FajrHeroCard({
   city,
   settings,
   nextCall,
-  snoozeUntil,
+  callbackUntil,
   isAndroidNative = false,
   lockScreenStatus = null,
   onToggleArmed,
   onOpenCityPicker,
   onTestCall,
-  onCancelSnooze,
+  onCancelCallback,
 }: FajrHeroCardProps) {
   const [bannerError, setBannerError] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
@@ -161,23 +161,23 @@ export function FajrHeroCard({
           </div>
         </div>
 
-        {snoozeUntil && (
+        {callbackUntil && (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E2A856]/30 bg-[#E2A856]/10 px-4 py-3">
             <div className="flex items-center gap-3 text-sm text-[#F4F6FA]">
               <Clock className="h-4 w-4 text-[#E2A856] shrink-0" aria-hidden="true" />
               <span>
-                Next follow-up at{' '}
+                Missed-call retry at{' '}
                 <strong className="font-mono tabular-nums">
-                  {formatPrayerTime(snoozeUntil, city.timeZone, settings.use24Hour)}
+                  {formatPrayerTime(callbackUntil, city.timeZone, settings.use24Hour)}
                 </strong>
               </span>
             </div>
             <button
               type="button"
-              onClick={onCancelSnooze}
+              onClick={onCancelCallback}
               className="min-h-[40px] rounded-lg px-3 py-1.5 text-xs font-semibold text-[#E2A856] hover:bg-[#E2A856]/15 transition-colors whitespace-nowrap"
             >
-              Cancel Follow-up
+              Cancel Retry
             </button>
           </div>
         )}

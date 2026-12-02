@@ -88,20 +88,21 @@ public class FajrCallPlugin extends Plugin {
     public void testNow(PluginCall call) {
         FajrAlarmStorage.Alarm alarm = new FajrAlarmStorage.Alarm(UUID.randomUUID().toString(),
             FajrAlarmStorage.TEST, System.currentTimeMillis(), "", voice(call), false);
-        if (FajrCallService.start(getContext(), alarm, true)) call.resolve();
-        else call.reject("Android could not start the test call");
+        bridge.executeOnMainThread(() -> {
+            if (FajrCallService.start(getContext(), alarm, true)) call.resolve();
+            else call.reject("Android could not start the test call. Finish any active wake-up quiz and try again.");
+        });
     }
 
     @PluginMethod
     public void cancelTest(PluginCall call) {
         FajrAlarmStorage.cancel(getContext(), FajrAlarmStorage.TEST);
-        FajrAlarmStorage.cancel(getContext(), FajrAlarmStorage.TEST_SNOOZE);
         call.resolve(status());
     }
 
     @PluginMethod
-    public void cancelSnooze(PluginCall call) {
-        FajrAlarmStorage.cancel(getContext(), FajrAlarmStorage.SNOOZE);
+    public void cancelCallback(PluginCall call) {
+        FajrAlarmStorage.cancel(getContext(), FajrAlarmStorage.CALLBACK);
         call.resolve(status());
     }
 
@@ -138,10 +139,8 @@ public class FajrCallPlugin extends Plugin {
         result.put("exactAlarmAllowed", FajrAlarmStorage.exactAllowed(ctx));
         result.put("batteryOptimizationIgnored", power.isIgnoringBatteryOptimizations(ctx.getPackageName()));
         result.put("scheduledAtMs", FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.DAILY));
-        long test = FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.TEST);
-        long testSnooze = FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.TEST_SNOOZE);
-        result.put("testAtMs", test == 0 ? testSnooze : testSnooze == 0 ? test : Math.min(test, testSnooze));
-        result.put("snoozeAtMs", FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.SNOOZE));
+        result.put("testAtMs", FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.TEST));
+        result.put("callbackAtMs", FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.CALLBACK));
         result.put("history", FajrAlarmStorage.history(ctx));
         return result;
     }

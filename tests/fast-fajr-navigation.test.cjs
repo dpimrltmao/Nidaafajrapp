@@ -1,0 +1,88 @@
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { test } = require('node:test');
+const { chromium } = require('playwright');
+
+test('Fast Fajr survives tab switches and Back; both quiz paths keep tests out of history', async () => {
+  const { preview } = await import('vite');
+  const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+  let browser;
+  try {
+    if (!server.httpServer.listening) await once(server.httpServer, 'listening');
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
+    });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.addInitScript(() => {
+      window.adhanStarts = 0;
+      HTMLMediaElement.prototype.play = function () {
+        if (this.src.includes('/audio/') && this.volume > 0) {
+          window.adhanStarts++;
+          window.playingAdhan = this;
+        }
+        return Promise.resolve();
+      };
+    });
+    await page.clock.install();
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`);
+    const nav = page.getByRole('navigation', { name: 'App screens' });
+    const callTab = nav.getByRole('link', { name: 'Call', exact: true });
+    const streakTab = nav.getByRole('link', { name: 'Streak' });
+    await page.getByRole('heading', { name: /today's prayer times/i }).waitFor();
+    await streakTab.click();
+    await page.getByRole('heading', { name: '7-Day Fajr Call Consistency' }).waitFor();
+    const historyBefore = await page.getByTestId('streak-count').textContent();
+    const logsBefore = await page.evaluate(() => localStorage.getItem('nidaa_logs_v1'));
+    await callTab.click();
+    const testButton = page.getByTestId('fast-fajr-button');
+    await testButton.click();
+    await page.getByRole('button', { name: /incoming call in .* cancel/i }).waitFor();
+    await nav.getByRole('link', { name: 'Muezzin' }).click();
+    await page.getByRole('heading', { name: 'Muezzin', exact: true }).waitFor();
+    assert.equal(await testButton.count(), 0);
+    await page.goBack();
+    await testButton.waitFor();
+    assert.equal(await callTab.getAttribute('aria-current'), 'page');
+    assert.match(await testButton.textContent(), /cancel/i);
+    await streakTab.click();
+    await page.clock.fastForward(11_000);
+
+    const call = page.getByTestId('call-overlay');
+    await call.getByRole('button', { name: 'Decline Fajr call' }).click();
+    const quiz = call.getByRole('region', { name: 'Wake verification challenge' });
+    await quiz.waitFor();
+    assert.equal(await page.evaluate(() => window.adhanStarts), 1);
+    const choice = await readSolution(quiz);
+    await page.evaluate(() => window.playingAdhan.dispatchEvent(new Event('ended')));
+    assert.equal(await readSolution(quiz), choice);
+    await quiz.getByRole('button', { name: String(choice - 2), exact: true }).click();
+    await quiz.getByText('Not quite. Try again.').waitFor();
+    assert.equal(await readSolution(quiz), choice);
+    assert.equal(await page.evaluate(() => window.adhanStarts), 1);
+    await quiz.getByRole('button', { name: String(choice), exact: true }).click();
+    await call.waitFor({ state: 'hidden' });
+
+    await callTab.click();
+    await page.getByRole('button', { name: 'Test Call Now' }).click();
+    await call.getByRole('button', { name: 'Answer Fajr call', exact: true }).click();
+    assert.equal(await quiz.count(), 0);
+    await call.getByRole('button', { name: 'End Call' }).click();
+    await quiz.waitFor();
+    assert.equal(await page.evaluate(() => window.adhanStarts), 2);
+    await quiz.getByRole('button', { name: String(await readSolution(quiz)), exact: true }).click();
+    await call.waitFor({ state: 'hidden' });
+
+    await streakTab.click();
+    assert.equal(await page.getByTestId('streak-count').textContent(), historyBefore);
+    assert.equal(await page.evaluate(() => localStorage.getItem('nidaa_logs_v1')), logsBefore);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
+async function readSolution(quiz) {
+  const question = (await quiz.textContent()).match(/(\d+) \+ (\d+) = \?/);
+  assert.ok(question);
+  return Number(question[1]) + Number(question[2]);
+}

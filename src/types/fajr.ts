@@ -30,7 +30,6 @@ export interface CallSettings {
   ringBehavior: RingBehavior;
   muezzin: MuezzinId;
   autoCallbackOnMiss: boolean;
-  wakeChallengeEnabled: boolean;
   use24Hour: boolean;
   method: CalculationMethodId;
   asrMethod: AsrMethod;
@@ -56,7 +55,7 @@ export interface NextFajrCallInfo {
   countdownFormatted: string;
 }
 
-export type WakeLogStatus = 'answered' | 'missed' | 'upcoming' | 'unrecorded';
+export type WakeLogStatus = 'answered' | 'confirmed' | 'missed' | 'upcoming' | 'unrecorded';
 
 export interface WakeLogEntry {
   dateKey: string; // YYYY-MM-DD
@@ -65,7 +64,7 @@ export interface WakeLogEntry {
   answeredAt?: string; // HH:mm formatted
 }
 
-export type CallPhase = 'idle' | 'ringing' | 'connected' | 'completed';
+export type CallPhase = 'idle' | 'ringing' | 'connected' | 'quiz';
 
 export interface AdhanPhrase {
   arabic: string;

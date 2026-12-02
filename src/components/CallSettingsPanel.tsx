@@ -1,13 +1,5 @@
-import { Volume2, ShieldCheck, PhoneIncoming, Smartphone, BatteryCharging, Zap, BellRing } from 'lucide-react';
-import type {
-  AsrMethod,
-  CalculationMethodId,
-  CallSettings,
-  MuezzinId,
-  RingBehavior,
-} from '../types/fajr';
-import { CALCULATION_METHODS } from '../utils/prayerTimes';
-import { MUEZZIN_PROFILES } from '../utils/adhanAudio';
+import { PhoneCall, PhoneIncoming, Smartphone, BatteryCharging, Zap, BellRing } from 'lucide-react';
+import type { CallSettings, RingBehavior } from '../types/fajr';
 import type { LockScreenStatus } from '../utils/nativeFajrBridge';
 import {
   describeFastFajrSelection,
@@ -18,11 +10,10 @@ import {
 
 interface CallSettingsPanelProps {
   settings: CallSettings;
-  previewingMuezzin: MuezzinId | null;
   isAndroidNative?: boolean;
   lockScreenStatus?: LockScreenStatus | null;
   onUpdateSettings: (patch: Partial<CallSettings>) => void;
-  onPreviewMuezzin: (muezzin: MuezzinId) => void;
+  onTestCall: () => void;
   onRequestLockScreenPermissions?: () => void;
   onOpenBatterySettings?: () => void;
   fastFajrSelection: FastFajrSelection;
@@ -48,11 +39,10 @@ const CALLER_PRESETS = [
 
 export function CallSettingsPanel({
   settings,
-  previewingMuezzin,
   isAndroidNative = false,
   lockScreenStatus = null,
   onUpdateSettings,
-  onPreviewMuezzin,
+  onTestCall,
   onRequestLockScreenPermissions,
   onOpenBatterySettings,
   fastFajrSelection,
@@ -63,8 +53,7 @@ export function CallSettingsPanel({
   const fastSelectionSummary = describeFastFajrSelection(fastFajrSelection);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* Call Behavior & Timing */}
+    <div className="mx-auto max-w-4xl">
       <section
         id="call-setup"
         aria-labelledby="call-setup-heading"
@@ -231,63 +220,43 @@ export function CallSettingsPanel({
 
         {/* Safeguards */}
         <div className="divide-y divide-white/8 border-t border-white/8 pt-2">
-          <div className="flex items-center justify-between gap-4 py-3.5">
-            <div className="flex items-start gap-3">
-              <PhoneIncoming className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
-              <div>
-                <p className="text-sm font-medium text-[#F4F6FA]">Auto-callback if missed</p>
-                <p className="text-xs text-[#9BA5B7]">
-                  {isAndroidNative ? 'Calls back once after 2 minutes if dismissed or unanswered' : 'Rings again 2 minutes after you decline'}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.autoCallbackOnMiss}
-              aria-label="Auto-callback if missed"
-              onClick={() =>
-                onUpdateSettings({ autoCallbackOnMiss: !settings.autoCallbackOnMiss })
-              }
-              className={`min-h-[36px] min-w-[64px] rounded-xl px-3 text-xs font-semibold transition-colors shrink-0 ${
-                settings.autoCallbackOnMiss
-                  ? 'bg-[#22C55E] text-[#052E16]'
-                  : 'bg-white/10 text-[#9BA5B7]'
-              }`}
-            >
-              {settings.autoCallbackOnMiss ? 'On' : 'Off'}
-            </button>
-          </div>
-
-          {!isAndroidNative && (
+          {isAndroidNative && (
             <div className="flex items-center justify-between gap-4 py-3.5">
               <div className="flex items-start gap-3">
-                <ShieldCheck className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
+                <PhoneIncoming className="h-4 w-4 text-[#E2A856] mt-0.5 shrink-0" aria-hidden="true" />
                 <div>
-                  <p className="text-sm font-medium text-[#F4F6FA]">Wake-up check to end call</p>
+                  <p className="text-sm font-medium text-[#F4F6FA]">Auto-callback if missed</p>
                   <p className="text-xs text-[#9BA5B7]">
-                    Requires solving a quick addition before hanging up
+                    Calls back once after 2 minutes if the call rings out.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 role="switch"
-                aria-checked={settings.wakeChallengeEnabled}
-                aria-label="Wake-up check to end call"
+                aria-checked={settings.autoCallbackOnMiss}
+                aria-label="Auto-callback if missed"
                 onClick={() =>
-                  onUpdateSettings({ wakeChallengeEnabled: !settings.wakeChallengeEnabled })
+                  onUpdateSettings({ autoCallbackOnMiss: !settings.autoCallbackOnMiss })
                 }
                 className={`min-h-[36px] min-w-[64px] rounded-xl px-3 text-xs font-semibold transition-colors shrink-0 ${
-                  settings.wakeChallengeEnabled
+                  settings.autoCallbackOnMiss
                     ? 'bg-[#22C55E] text-[#052E16]'
                     : 'bg-white/10 text-[#9BA5B7]'
                 }`}
               >
-                {settings.wakeChallengeEnabled ? 'On' : 'Off'}
+                {settings.autoCallbackOnMiss ? 'On' : 'Off'}
               </button>
             </div>
           )}
+
+          <div className="py-4">
+            <button type="button" onClick={onTestCall}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#E2A856] px-4 py-2 text-sm font-semibold text-[#0B0F17]">
+              <PhoneCall className="h-4 w-4" aria-hidden="true" />
+              Test Call Now
+            </button>
+          </div>
 
           {onStartFastFajr && (
             <div className="py-4 space-y-3.5">
@@ -561,138 +530,6 @@ export function CallSettingsPanel({
               </div>
             </div>
           )}
-        </div>
-      </section>
-
-      {/* Muezzin Voice & Calculation Standard */}
-      <section
-        id="muezzin"
-        aria-labelledby="muezzin-heading"
-        className="rounded-3xl border border-white/10 bg-[#121824] p-6 sm:p-7 space-y-6"
-      >
-        <div className="border-b border-white/8 pb-4">
-          <h2
-            id="muezzin-heading"
-            className="font-display text-xl font-semibold text-[#F4F6FA]"
-          >
-            Muezzin Tone &amp; Prayer Standard
-          </h2>
-          <p className="mt-1 text-sm text-[#9BA5B7]">
-            Choose the Adhan maqam heard when you pick up and your local calculation convention.
-          </p>
-        </div>
-
-        <div className="space-y-2.5">
-          <span className="block text-sm font-medium text-[#F4F6FA]">
-            Adhan Recitation Voice
-          </span>
-          <div className="space-y-2">
-            {(Object.keys(MUEZZIN_PROFILES) as MuezzinId[]).map((id) => {
-              const profile = MUEZZIN_PROFILES[id];
-              const selected = settings.muezzin === id;
-              const isPreviewing = previewingMuezzin === id;
-
-              return (
-                <div
-                  key={id}
-                  className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 transition-colors ${
-                    selected
-                      ? 'border-[#E2A856] bg-[#E2A856]/10'
-                      : 'border-white/10 bg-[#0B0F17]/60'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onUpdateSettings({ muezzin: id })}
-                    className="flex-1 text-left min-h-[44px] focus-visible:outline-2 focus-visible:outline-[#E2A856]"
-                  >
-                    <p className="text-sm font-semibold text-[#F4F6FA]">{profile.name}</p>
-                    <p className="text-xs text-[#9BA5B7]">
-                      {profile.maqam}
-                      <span aria-hidden="true" className="mx-1.5 text-white/30">·</span>
-                      <span>{profile.origin}</span>
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onPreviewMuezzin(id)}
-                    aria-label={
-                      isPreviewing
-                        ? `Stop preview for ${profile.name}`
-                        : `Preview ${profile.name}`
-                    }
-                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      isPreviewing
-                        ? 'border-[#E2A856] bg-[#E2A856] text-[#0B0F17]'
-                        : 'border-white/15 bg-white/5 text-[#F4F6FA] hover:bg-white/10'
-                    }`}
-                  >
-                    <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{isPreviewing ? 'Stop' : 'Preview'}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Calculation Method & Format */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-white/8">
-          <div className="space-y-2">
-            <label
-              htmlFor="calc-method-select"
-              className="block text-sm font-medium text-[#F4F6FA]"
-            >
-              Calculation Method
-            </label>
-            <select
-              id="calc-method-select"
-              value={settings.method}
-              onChange={(e) =>
-                onUpdateSettings({ method: e.target.value as CalculationMethodId })
-              }
-              className="w-full min-h-[44px] rounded-xl border border-white/15 bg-[#0B0F17] px-3 py-2 text-sm text-[#F4F6FA] focus:border-[#E2A856] focus:outline-none"
-            >
-              {(Object.keys(CALCULATION_METHODS) as CalculationMethodId[]).map((key) => (
-                <option key={key} value={key}>
-                  {CALCULATION_METHODS[key].label}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-[#8893A8]">
-              {CALCULATION_METHODS[settings.method].region}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <span className="block text-sm font-medium text-[#F4F6FA]">
-              Asr Juristic &amp; Clock
-            </span>
-            <div className="flex items-center gap-2">
-              {(['SHAFI', 'HANAFI'] as AsrMethod[]).map((asr) => (
-                <button
-                  key={asr}
-                  type="button"
-                  onClick={() => onUpdateSettings({ asrMethod: asr })}
-                  className={`flex-1 min-h-[44px] rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    settings.asrMethod === asr
-                      ? 'border-[#E2A856] bg-[#E2A856] text-[#0B0F17]'
-                      : 'border-white/15 bg-[#0B0F17] text-[#CBD3E1] hover:border-white/30'
-                  }`}
-                >
-                  {asr === 'SHAFI' ? 'Standard' : 'Hanafi'}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => onUpdateSettings({ use24Hour: !settings.use24Hour })}
-                className="min-h-[44px] rounded-xl border border-white/15 bg-[#0B0F17] px-3 py-2 font-mono text-xs font-semibold text-[#F4F6FA] hover:border-white/30 whitespace-nowrap"
-              >
-                {settings.use24Hour ? '24H' : '12H'}
-              </button>
-            </div>
-          </div>
         </div>
       </section>
     </div>

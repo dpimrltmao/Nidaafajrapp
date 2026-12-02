@@ -38,9 +38,13 @@ import { CallSettingsPanel } from './components/CallSettingsPanel';
 import { StreakPanel } from './components/StreakPanel';
 import { CityPickerModal } from './components/CityPickerModal';
 import { IncomingCallOverlay } from './components/IncomingCallOverlay';
-import { MobileBottomNav } from './components/MobileBottomNav';
+import { AppNavigation } from './components/AppNavigation';
+import { MuezzinPanel } from './components/MuezzinPanel';
+import { PrayerCalculationSettings } from './components/PrayerCalculationSettings';
+import { readAppTab } from './utils/appNavigation';
 
 export default function App() {
+  const [activeTab, setActiveTab] = useState(() => readAppTab(window.location.hash));
   const [now, setNow] = useState<Date>(() => new Date());
   const [city, setCity] = useState<CityLocation>(() => loadPersistedCity());
   const [settings, setSettings] = useState<CallSettings>(() => loadPersistedSettings(isNativeAndroid() ? { armed: false } : {}));
@@ -50,12 +54,17 @@ export default function App() {
 
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [callPhase, setCallPhase] = useState<CallPhase>('idle');
-  const [isCallbackCall, setIsCallbackCall] = useState(false);
+  const webCall = useRef<{ phase: CallPhase; test: boolean; answered: boolean }>({
+    phase: 'idle', test: false, answered: false,
+  });
+  const setWebCallPhase = useCallback((phase: CallPhase) => {
+    webCall.current.phase = phase;
+    setCallPhase(phase);
+  }, []);
   const [activePhraseIndex, setActivePhraseIndex] = useState(0);
   const [callSeconds, setCallSeconds] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeakerphone, setIsSpeakerphone] = useState(true);
-  const [snoozeUntil, setSnoozeUntil] = useState<Date | null>(null);
   const [previewingMuezzin, setPreviewingMuezzin] = useState<MuezzinId | null>(null);
   const [wakeBanner, setWakeBanner] = useState<string | null>(null);
   const [nativeError, setNativeError] = useState<string | null>(null);
@@ -73,6 +82,22 @@ export default function App() {
 
   const lastTriggeredMinuteRef = useRef<string | null>(null);
   const androidNative = isNativeAndroid();
+
+  useEffect(() => {
+    const navigate = () => {
+      setActiveTab(readAppTab(window.location.hash));
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    };
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'muezzin' && previewingMuezzin) {
+      adhanAudio.stop();
+      setPreviewingMuezzin(null);
+    }
+  }, [activeTab, previewingMuezzin]);
 
   useEffect(() => {
     savePersistedCity(city);
@@ -118,8 +143,8 @@ export default function App() {
   const secondsLeft = lockScreenStatus?.testAtMs && lockScreenStatus.testAtMs > now.getTime()
     ? Math.ceil((lockScreenStatus.testAtMs - now.getTime()) / 1000)
     : null;
-  const nativeSnooze = lockScreenStatus?.snoozeAtMs && lockScreenStatus.snoozeAtMs > now.getTime()
-    ? new Date(lockScreenStatus.snoozeAtMs)
+  const nativeCallback = lockScreenStatus?.callbackAtMs && lockScreenStatus.callbackAtMs > now.getTime()
+    ? new Date(lockScreenStatus.callbackAtMs)
     : null;
 
   const reportNativeError = (error: unknown) =>
@@ -182,7 +207,7 @@ export default function App() {
 
   useEffect(() => {
     if (!androidNative || !lockScreenStatus) return;
-    const upcoming = [lockScreenStatus.scheduledAtMs, lockScreenStatus.snoozeAtMs, lockScreenStatus.testAtMs]
+    const upcoming = [lockScreenStatus.scheduledAtMs, lockScreenStatus.callbackAtMs, lockScreenStatus.testAtMs]
       .filter((time) => time > Date.now());
     if (!upcoming.length) return;
     const timer = window.setTimeout(refreshNativeStatus, Math.min(...upcoming) - Date.now() + 2_000);
@@ -191,36 +216,37 @@ export default function App() {
 
   const visibleLogs = useMemo(() => {
     if (!androidNative) return logs;
-    const outcomes = new Map(lockScreenStatus?.history.map((entry) => [entry.dateKey, entry.answeredAtMs]));
+    const outcomes = new Map(lockScreenStatus?.history.map((entry) => [entry.dateKey, entry]));
     const today = new Date(`${todayTimes.dateKey}T12:00:00Z`);
     return Array.from({ length: 7 }, (_, i): WakeLogEntry => {
       const day = new Date(today.getTime() - (6 - i) * 86_400_000);
       const dateKey = day.toISOString().slice(0, 10);
-      const answered = outcomes.get(dateKey);
+      const outcome = outcomes.get(dateKey);
       return {
         dateKey,
         label: day.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
-        status: answered === undefined ? (i === 6 ? 'upcoming' : 'unrecorded') : answered > 0 ? 'answered' : 'missed',
-        answeredAt: answered && answered > 0
-          ? formatPrayerTime(new Date(answered), city.timeZone, settings.use24Hour)
+        status: outcome?.status ?? (i === 6 ? 'upcoming' : 'unrecorded'),
+        answeredAt: outcome && outcome.atMs > 0
+          ? formatPrayerTime(new Date(outcome.atMs), city.timeZone, settings.use24Hour)
           : undefined,
       };
     });
   }, [androidNative, logs, lockScreenStatus, todayTimes.dateKey, city.timeZone, settings.use24Hour]);
 
   const startIncomingCall = useCallback(
-    (asCallback = false, ringOverride?: RingBehavior) => {
+    (test = false) => {
+      if (webCall.current.phase !== 'idle') return;
+      webCall.current.test = test;
+      webCall.current.answered = false;
       setPreviewingMuezzin(null);
       setIsMuted(false);
       setIsSpeakerphone(true);
       setActivePhraseIndex(0);
       setCallSeconds(0);
-      setIsCallbackCall(asCallback);
-      setSnoozeUntil(null);
       setFastFajrEndsAt(null);
       setFastFajrSecondsLeft(null);
-      setActiveRingBehavior(ringOverride ?? settings.ringBehavior);
-      setCallPhase('ringing');
+      setActiveRingBehavior(settings.ringBehavior);
+      setWebCallPhase('ringing');
 
       adhanAudio.setMuted(false);
       adhanAudio.setSpeakerphone(true);
@@ -231,11 +257,11 @@ export default function App() {
           // Ignore unsupported vibration
         }
       }
-      adhanAudio.startRinging(ringOverride ?? settings.ringBehavior, settings.muezzin, (idx) => {
+      adhanAudio.startRinging(settings.ringBehavior, settings.muezzin, (idx) => {
         setActivePhraseIndex(idx);
       });
     },
-    [settings.ringBehavior, settings.muezzin]
+    [settings.ringBehavior, settings.muezzin, setWebCallPhase]
   );
 
   // The browser demo uses a foreground timer. Android uses the OS alarm for Fast Fajr.
@@ -245,7 +271,9 @@ export default function App() {
       const remainingMs = fastFajrEndsAt - Date.now();
       if (remainingMs <= 0) {
         setWakeBanner(null);
-        startIncomingCall();
+        setFastFajrEndsAt(null);
+        setFastFajrSecondsLeft(null);
+        startIncomingCall(true);
       } else {
         setFastFajrSecondsLeft(Math.ceil(remainingMs / 1000));
       }
@@ -259,7 +287,7 @@ export default function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (!androidNative && params.get('demoCall') === '1') {
-      startIncomingCall();
+      startIncomingCall(true);
     }
     return () => {
       adhanAudio.stop();
@@ -276,11 +304,6 @@ export default function App() {
       if (callPhase === 'connected') setCallSeconds((prev) => prev + 1);
 
       if (callPhase === 'idle') {
-        if (snoozeUntil && current.getTime() >= snoozeUntil.getTime()) {
-          startIncomingCall(true);
-          return;
-        }
-
         if (settings.armed) {
           const todayCall = new Date(
             todayTimes.fajr.getTime() + settings.offsetMinutes * 60_000
@@ -300,7 +323,6 @@ export default function App() {
   }, [
     androidNative,
     callPhase,
-    snoozeUntil,
     settings.armed,
     settings.offsetMinutes,
     todayTimes,
@@ -327,29 +349,24 @@ export default function App() {
     );
   };
 
-  const handleAnswerCall = () => {
-    setCallPhase('connected');
+  const handleAdhanComplete = () => {
+    if (webCall.current.phase === 'connected') setWebCallPhase('quiz');
+  };
+
+  const startWebAdhan = (answered: boolean) => {
+    if (webCall.current.phase !== 'ringing') return;
+    webCall.current.answered = answered;
+    setWebCallPhase(answered ? 'connected' : 'quiz');
     setCallSeconds(0);
     setActivePhraseIndex(0);
     setIsMuted(false);
-
     adhanAudio.setMuted(false);
     adhanAudio.setSpeakerphone(isSpeakerphone);
-    adhanAudio.startAdhan(settings.muezzin, setActivePhraseIndex);
+    adhanAudio.startAdhan(settings.muezzin, setActivePhraseIndex, handleAdhanComplete);
   };
 
-  const handleDeclineCall = () => {
-    adhanAudio.stop();
-    setCallPhase('idle');
-    if (settings.autoCallbackOnMiss) {
-      setSnoozeUntil(new Date(Date.now() + 2 * 60_000));
-    }
-  };
-
-  const handleSnooze5Min = () => {
-    adhanAudio.stop();
-    setCallPhase('idle');
-    setSnoozeUntil(new Date(Date.now() + 5 * 60_000));
+  const handleEndCall = () => {
+    if (webCall.current.phase === 'connected') setWebCallPhase('quiz');
   };
 
   const handleSilenceRing = () => {
@@ -372,16 +389,21 @@ export default function App() {
 
   const handleReplayAdhan = () => {
     setActivePhraseIndex(0);
-    adhanAudio.startAdhan(settings.muezzin, setActivePhraseIndex);
+    adhanAudio.startAdhan(settings.muezzin, setActivePhraseIndex, handleAdhanComplete);
   };
 
   const handleConfirmAwakeAndEnd = () => {
+    if (webCall.current.phase !== 'quiz') return;
     adhanAudio.stop();
-    setCallPhase('idle');
-    const current = new Date();
-    const answeredLabel = formatPrayerTime(current, city.timeZone, settings.use24Hour);
-    setLogs((prev) => recordTodayFajrAnswered(prev, current, city.timeZone, answeredLabel));
-    setWakeBanner(`Fajr call answered at ${answeredLabel} · Today marked awake`);
+    setWebCallPhase('idle');
+    if (webCall.current.test) {
+      setWakeBanner('Test call complete.');
+      return;
+    }
+    const label = formatPrayerTime(new Date(), city.timeZone, settings.use24Hour);
+    const status = webCall.current.answered ? 'answered' : 'confirmed';
+    setLogs((prev) => recordTodayFajrAnswered(prev, new Date(), city.timeZone, label, status));
+    setWakeBanner(`Wake-up confirmed at ${label}.`);
   };
 
   const handleSelectCity = (newCity: CityLocation) => {
@@ -448,7 +470,7 @@ export default function App() {
       setPreviewingMuezzin(null);
       FajrCall.testNow(nativeVoice).catch(reportNativeError);
     } else {
-      startIncomingCall();
+      startIncomingCall(true);
     }
   };
 
@@ -477,6 +499,7 @@ export default function App() {
   return (
     <div id="top" className="min-h-screen bg-[#0B0F17] text-[#F4F6FA] pl-[var(--safe-left)] pr-[var(--safe-right)] pb-[calc(5rem+var(--safe-bottom))] md:pb-[calc(3.5rem+var(--safe-bottom))]">
       <TopBar
+        activeTab={activeTab}
         armed={settings.armed}
         onToggleArmed={handleToggleArmed}
         onTestCall={handleTestFajrCall}
@@ -542,57 +565,62 @@ export default function App() {
           </div>
         )}
 
-        {/* Primary 2-Column Balanced Workspace */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          <div className="lg:col-span-7">
-            <FajrHeroCard
-              city={city}
-              settings={settings}
-              nextCall={nextCall}
-              snoozeUntil={androidNative ? nativeSnooze : snoozeUntil}
-              isAndroidNative={androidNative}
-              lockScreenStatus={lockScreenStatus}
-              onToggleArmed={handleToggleArmed}
-              onOpenCityPicker={() => setCityModalOpen(true)}
-              onTestCall={handleTestFajrCall}
-              onCancelSnooze={() => {
-                if (androidNative) FajrCall.cancelSnooze().then(setLockScreenStatus).catch(reportNativeError);
-                else setSnoozeUntil(null);
-              }}
-            />
-          </div>
+        {activeTab === 'schedule' && (
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              <div className="lg:col-span-7">
+                <FajrHeroCard
+                  city={city}
+                  settings={settings}
+                  nextCall={nextCall}
+                  callbackUntil={nativeCallback}
+                  isAndroidNative={androidNative}
+                  lockScreenStatus={lockScreenStatus}
+                  onToggleArmed={handleToggleArmed}
+                  onOpenCityPicker={() => setCityModalOpen(true)}
+                  onTestCall={handleTestFajrCall}
+                  onCancelCallback={() => FajrCall.cancelCallback().then(setLockScreenStatus).catch(reportNativeError)}
+                />
+              </div>
 
-          <div className="lg:col-span-5 flex">
-            <div className="w-full flex flex-col">
-              <PrayerScheduleCard
-                city={city}
-                now={now}
-                todayTimes={todayTimes}
-                method={settings.method}
-                use24Hour={settings.use24Hour}
-              />
+              <div className="lg:col-span-5 flex">
+                <div className="w-full flex flex-col">
+                  <PrayerScheduleCard
+                    city={city}
+                    now={now}
+                    todayTimes={todayTimes}
+                    method={settings.method}
+                    use24Hour={settings.use24Hour}
+                  />
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* Call Setup & Muezzin Controls */}
-        <CallSettingsPanel
-          settings={settings}
-          previewingMuezzin={previewingMuezzin}
-          isAndroidNative={androidNative}
-          lockScreenStatus={lockScreenStatus}
-          onUpdateSettings={handleUpdateSettings}
-          onPreviewMuezzin={handlePreviewMuezzin}
-          onRequestLockScreenPermissions={handleRequestPermissions}
-          onOpenBatterySettings={handleOpenBatterySettings}
-          fastFajrSelection={fastFajrSelection}
-          onUpdateFastFajrSelection={handleUpdateFastFajrSelection}
-          fastFajrSecondsLeft={androidNative ? secondsLeft : fastFajrSecondsLeft}
-          onStartFastFajr={handleStartFastFajr}
-        />
+            <PrayerCalculationSettings settings={settings} onUpdateSettings={handleUpdateSettings} />
+          </>
+        )}
 
-        {/* 7-Day Fajr Consistency */}
-        <StreakPanel logs={visibleLogs} nativeHistory={androidNative} />
+        {activeTab === 'call' && (
+          <CallSettingsPanel
+            settings={settings}
+            isAndroidNative={androidNative}
+            lockScreenStatus={lockScreenStatus}
+            onUpdateSettings={handleUpdateSettings}
+            onTestCall={handleTestFajrCall}
+            onRequestLockScreenPermissions={handleRequestPermissions}
+            onOpenBatterySettings={handleOpenBatterySettings}
+            fastFajrSelection={fastFajrSelection}
+            onUpdateFastFajrSelection={handleUpdateFastFajrSelection}
+            fastFajrSecondsLeft={androidNative ? secondsLeft : fastFajrSecondsLeft}
+            onStartFastFajr={handleStartFastFajr}
+          />
+        )}
+
+        {activeTab === 'muezzin' && (
+          <MuezzinPanel settings={settings} previewingMuezzin={previewingMuezzin}
+            onUpdateSettings={handleUpdateSettings} onPreviewMuezzin={handlePreviewMuezzin} />
+        )}
+        {activeTab === 'streak' && <StreakPanel logs={visibleLogs} />}
       </main>
 
       <footer className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-10 pb-6 text-xs text-[#647084] flex flex-wrap items-center justify-between gap-4 border-t border-white/8 mt-10">
@@ -604,7 +632,7 @@ export default function App() {
         </span>
       </footer>
 
-      <MobileBottomNav />
+      <AppNavigation activeTab={activeTab} mobile />
 
       <CityPickerModal
         open={cityModalOpen}
@@ -624,10 +652,9 @@ export default function App() {
         callSeconds={callSeconds}
         isMuted={isMuted}
         isSpeakerphone={isSpeakerphone}
-        isCallback={isCallbackCall}
-        onAnswer={handleAnswerCall}
-        onDecline={handleDeclineCall}
-        onSnooze5Min={handleSnooze5Min}
+        onAnswer={() => startWebAdhan(true)}
+        onDecline={() => startWebAdhan(false)}
+        onEnd={handleEndCall}
         onSilenceRing={handleSilenceRing}
         onToggleMute={handleToggleMute}
         onToggleSpeaker={handleToggleSpeaker}

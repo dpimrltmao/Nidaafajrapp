@@ -4,12 +4,11 @@ import { calculateStreakCount } from '../utils/callState';
 
 interface StreakPanelProps {
   logs: WakeLogEntry[];
-  nativeHistory?: boolean;
 }
 
-export function StreakPanel({ logs, nativeHistory = false }: StreakPanelProps) {
+export function StreakPanel({ logs }: StreakPanelProps) {
   const streak = calculateStreakCount(logs);
-  const answeredCount = logs.filter((l) => l.status === 'answered').length;
+  const confirmedCount = logs.filter((l) => l.status === 'answered' || l.status === 'confirmed').length;
 
   return (
     <section
@@ -26,9 +25,7 @@ export function StreakPanel({ logs, nativeHistory = false }: StreakPanelProps) {
             7-Day Fajr Call Consistency
           </h2>
           <p className="mt-1 text-sm text-[#9BA5B7]">
-            {nativeHistory
-              ? 'Answering a Fajr call records it here. Test calls are excluded.'
-              : 'Answering a dawn call and confirming wake-up logs today automatically.'}
+            Completing a Fajr wake-up quiz counts toward your streak. Test calls are excluded.
           </p>
         </div>
 
@@ -45,7 +42,7 @@ export function StreakPanel({ logs, nativeHistory = false }: StreakPanelProps) {
           <div>
             <p className="text-xs text-[#9BA5B7]">Last 7 Days</p>
             <p className="font-mono text-2xl font-semibold text-[#F4F6FA] tabular-nums">
-              {answeredCount}/{logs.length}
+              {confirmedCount}/{logs.length}
             </p>
           </div>
         </div>
@@ -53,15 +50,17 @@ export function StreakPanel({ logs, nativeHistory = false }: StreakPanelProps) {
 
       <div className="mt-5 grid grid-cols-4 sm:grid-cols-7 gap-2.5 sm:gap-3">
         {logs.map((entry) => {
-          const isAnswered = entry.status === 'answered';
+          const isConfirmed = entry.status === 'confirmed';
+          const isAwake = entry.status === 'answered' || isConfirmed;
           const isMissed = entry.status === 'missed';
           const isUnrecorded = entry.status === 'unrecorded';
 
           return (
             <div
               key={entry.dateKey}
+              title={isConfirmed ? entry.answeredAt : undefined}
               className={`flex flex-col items-center justify-between rounded-2xl border p-3 text-center ${
-                isAnswered
+                isAwake
                   ? 'border-[#22C55E]/35 bg-[#22C55E]/10'
                   : isMissed || isUnrecorded
                     ? 'border-white/8 bg-[#0B0F17]/50'
@@ -70,8 +69,8 @@ export function StreakPanel({ logs, nativeHistory = false }: StreakPanelProps) {
             >
               <span className="text-xs font-medium text-[#CBD3E1]">{entry.label}</span>
               <div className="my-2 flex h-8 w-8 items-center justify-center rounded-full">
-                {isAnswered ? (
-                  <Check className="h-4 w-4 text-[#22C55E]" aria-label="Answered" />
+                {isAwake ? (
+                  <Check className="h-4 w-4 text-[#22C55E]" aria-label={isConfirmed ? 'Confirmed after declining' : 'Answered'} />
                 ) : isMissed ? (
                   <X className="h-4 w-4 text-[#647084]" aria-label="Missed" />
                 ) : isUnrecorded ? (
@@ -81,7 +80,7 @@ export function StreakPanel({ logs, nativeHistory = false }: StreakPanelProps) {
                 )}
               </div>
               <span className="font-mono text-[11px] text-[#9BA5B7] tabular-nums whitespace-nowrap">
-                {isAnswered ? entry.answeredAt ?? 'Awake' : isMissed ? 'Missed' : isUnrecorded ? '–' : 'Next'}
+                {isAwake ? isConfirmed ? 'Confirmed' : entry.answeredAt ?? 'Answered' : isMissed ? 'Missed' : isUnrecorded ? '–' : 'Next'}
               </span>
             </div>
           );
