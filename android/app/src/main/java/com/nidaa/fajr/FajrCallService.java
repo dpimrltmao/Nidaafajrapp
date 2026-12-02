@@ -60,7 +60,7 @@ public class FajrCallService extends Service {
     private final Runnable ringTimeout = () -> finishSession(true);
 
     static boolean start(Context ctx, FajrAlarmStorage.Alarm alarm, boolean openNow) {
-        if (current != null && !FajrAlarmStorage.DAILY.equals(alarm.slot())) return false;
+        if (current != null && !current.canReplaceSession(alarm)) return false;
         synchronized (pending) {
             pending.put(alarm.id(), alarm);
         }
@@ -123,6 +123,11 @@ public class FajrCallService extends Service {
         else notifyObservers();
     }
 
+    private boolean canReplaceSession(FajrAlarmStorage.Alarm next) {
+        return session == null || FajrAlarmStorage.DAILY.equals(next.slot())
+            || (session.test() && !next.test());
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         latestStartId = startId;
@@ -136,7 +141,7 @@ public class FajrCallService extends Service {
             return START_NOT_STICKY;
         }
         if (session != null) {
-            if (!FajrAlarmStorage.DAILY.equals(next.slot())) {
+            if (!canReplaceSession(next)) {
                 if (intent.getBooleanExtra("openNow", false)) {
                     android.widget.Toast.makeText(this, "A wake-up call is already active.",
                         android.widget.Toast.LENGTH_SHORT).show();
@@ -144,7 +149,7 @@ public class FajrCallService extends Service {
                 FajrAlarmStorage.recordOutcome(this, next, FajrWakeSession.Outcome.MISSED);
                 return START_NOT_STICKY;
             }
-            // The actual daily alarm takes precedence over a test or a follow-up.
+            // Actual Fajr calls take precedence over previews, including a silent test quiz.
             FajrAlarmStorage.recordOutcome(this, session, wakeSession.outcome());
             clearSession();
         }
@@ -168,7 +173,7 @@ public class FajrCallService extends Service {
         if (intent.getBooleanExtra("openNow", false)) {
             // Only requested by the Test Call button while the app is in the foreground.
             try {
-                startActivity(activityIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                startActivity(activityIntent());
             } catch (RuntimeException exception) {
                 Log.w("NidaaAlarm", "Could not open foreground test screen", exception);
             }
@@ -178,7 +183,9 @@ public class FajrCallService extends Service {
     }
 
     private Intent activityIntent() {
-        return new Intent(this, FajrCallActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).setData(Uri.parse("nidaa://call/" + session.id()))
+        return new Intent(this, FajrCallActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setData(Uri.parse("nidaa://call/" + session.id()))
             .putExtra(FajrAlarmStorage.ID, session.id());
     }
 
