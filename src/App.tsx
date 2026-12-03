@@ -415,6 +415,10 @@ export default function App() {
     FajrCall.requestLockScreenPermissions().then(refreshNativeStatus).catch(reportNativeError);
   };
 
+  const handleRequestStepPermission = () => {
+    FajrCall.requestStepPermission().then(setLockScreenStatus).catch(reportNativeError);
+  };
+
   const handleOpenBatterySettings = () => {
     FajrCall.openBatteryOptimizationSettings().catch(reportNativeError);
   };
@@ -607,6 +611,7 @@ export default function App() {
             lockScreenStatus={lockScreenStatus}
             onUpdateSettings={handleUpdateSettings}
             onTestCall={handleTestFajrCall}
+            onRequestStepPermission={handleRequestStepPermission}
             onRequestLockScreenPermissions={handleRequestPermissions}
             onOpenBatterySettings={handleOpenBatterySettings}
             fastFajrSelection={fastFajrSelection}
@@ -620,7 +625,7 @@ export default function App() {
           <MuezzinPanel settings={settings} previewingMuezzin={previewingMuezzin}
             onUpdateSettings={handleUpdateSettings} onPreviewMuezzin={handlePreviewMuezzin} />
         )}
-        {activeTab === 'streak' && <StreakPanel logs={visibleLogs} />}
+        {activeTab === 'streak' && <StreakPanel logs={visibleLogs} usesStepGoal={androidNative} />}
       </main>
 
       <footer className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-10 pb-6 text-xs text-[#647084] flex flex-wrap items-center justify-between gap-4 border-t border-white/8 mt-10">

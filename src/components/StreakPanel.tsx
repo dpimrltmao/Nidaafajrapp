@@ -4,9 +4,10 @@ import { calculateStreakCount } from '../utils/callState';
 
 interface StreakPanelProps {
   logs: WakeLogEntry[];
+  usesStepGoal?: boolean;
 }
 
-export function StreakPanel({ logs }: StreakPanelProps) {
+export function StreakPanel({ logs, usesStepGoal = false }: StreakPanelProps) {
   const streak = calculateStreakCount(logs);
   const confirmedCount = logs.filter((l) => l.status === 'answered' || l.status === 'confirmed').length;
 
@@ -25,7 +26,9 @@ export function StreakPanel({ logs }: StreakPanelProps) {
             7-Day Fajr Call Consistency
           </h2>
           <p className="mt-1 text-sm text-[#9BA5B7]">
-            Completing a Fajr wake-up quiz counts toward your streak. Test calls are excluded.
+            {usesStepGoal
+              ? 'Completing Walk to Wudu after your Fajr alarm counts toward your streak. Test and practice calls are excluded.'
+              : 'Completing a Fajr wake-up quiz counts toward your streak. Test calls are excluded.'}
           </p>
         </div>
 

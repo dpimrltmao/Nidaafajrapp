@@ -14,6 +14,7 @@ interface CallSettingsPanelProps {
   lockScreenStatus?: LockScreenStatus | null;
   onUpdateSettings: (patch: Partial<CallSettings>) => void;
   onTestCall: () => void;
+  onRequestStepPermission?: () => void;
   onRequestLockScreenPermissions?: () => void;
   onOpenBatterySettings?: () => void;
   fastFajrSelection: FastFajrSelection;
@@ -43,6 +44,7 @@ export function CallSettingsPanel({
   lockScreenStatus = null,
   onUpdateSettings,
   onTestCall,
+  onRequestStepPermission,
   onRequestLockScreenPermissions,
   onOpenBatterySettings,
   fastFajrSelection,
@@ -257,6 +259,36 @@ export function CallSettingsPanel({
               Test Call Now
             </button>
           </div>
+
+          {isAndroidNative && (
+            <section aria-labelledby="walk-setup-heading" className="py-4">
+              <h3 id="walk-setup-heading" className="text-sm font-semibold text-[#F4F6FA]">Walk to Wudu</h3>
+              <p className="mt-1 text-xs text-[#CBD3E1]">
+                Try the 12-step wake-up before bed. Answer to walk now, or decline to try the quiz and recitation counter first.
+              </p>
+              <p className="mt-2 text-xs text-[#E2A856]">
+                {lockScreenStatus?.stepTracking === 'ready'
+                  ? 'Step sensor ready. Steps are counted on this phone and work offline.'
+                  : lockScreenStatus?.stepTracking === 'no_sensor'
+                    ? 'This phone has no step sensor. You can still end a wake-up without confirming steps.'
+                    : lockScreenStatus?.stepTracking === 'permission_required'
+                      ? 'Allow Physical activity so Nidaa can count your steps.'
+                      : 'Checking step tracking…'}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {lockScreenStatus?.stepTracking === 'permission_required' && onRequestStepPermission && (
+                  <button type="button" onClick={onRequestStepPermission}
+                    className="min-h-[44px] rounded-xl bg-[#E2A856] px-4 py-2 text-sm font-semibold text-[#0B0F17]">
+                    Allow Physical activity
+                  </button>
+                )}
+                <button type="button" onClick={onTestCall}
+                  className="min-h-[44px] rounded-xl border border-[#E2A856]/60 px-4 py-2 text-sm font-semibold text-[#E2A856]">
+                  Practice wake-up
+                </button>
+              </div>
+            </section>
+          )}
 
           {onStartFastFajr && (
             <div className="py-4 space-y-3.5">

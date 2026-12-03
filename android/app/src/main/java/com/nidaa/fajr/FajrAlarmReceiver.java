@@ -12,8 +12,6 @@ public class FajrAlarmReceiver extends BroadcastReceiver {
             FajrAlarmStorage.Alarm alarm = FajrAlarmStorage.claim(context,
                 intent.getStringExtra(FajrAlarmStorage.SLOT), id);
             if (alarm != null) FajrCallService.start(context, alarm, false);
-        } else if (FajrCallService.ANSWER.equals(intent.getAction())) {
-            FajrCallService.act(id, intent.getAction());
         }
     }
 }

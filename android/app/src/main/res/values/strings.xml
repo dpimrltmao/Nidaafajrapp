@@ -4,13 +4,25 @@
     <string name="title_activity_main">Nidaa</string>
     <string name="package_name">com.nidaa.fajr</string>
     <string name="custom_url_scheme">com.nidaa.fajr</string>
-    <string name="fajr_playing_adhan">Playing the Adhan</string>
-    <string name="fajr_end_call">End</string>
     <string name="fajr_answer">Answer</string>
     <string name="fajr_decline">Decline</string>
     <string name="fajr_incoming_call">Incoming wake-up call</string>
     <string name="fajr_wake_quiz">Confirm you’re awake</string>
     <string name="fajr_quiz_question">%1$d + %2$d = ?</string>
     <string name="fajr_quiz_retry">Not quite. Try again.</string>
-    <string name="fajr_quiz_help">Choose the correct answer to finish.</string>
+    <string name="fajr_quiz_help">Choose the correct answer to continue.</string>
+    <string name="fajr_recitation_title">Pause for remembrance</string>
+    <string name="fajr_recitation_progress">Surah %1$d of %2$d · %3$d of %4$d recitations</string>
+    <string name="fajr_recitation_help">Tap the counter after each recitation.</string>
+    <string name="fajr_count_recitation">Count recitation</string>
+    <string name="fajr_walk_title">Take your first steps toward wudu.</string>
+    <string name="fajr_walk_help">Stand up, take your phone, and walk toward where you prepare for prayer. You can keep your eyes off the screen.</string>
+    <string name="fajr_step_progress">%1$d of %2$d steps</string>
+    <string name="fajr_walk_complete">You’re up. Take your time with wudu.</string>
+    <string name="fajr_step_goal_reached">Step goal reached.</string>
+    <string name="fajr_walk_done">Done</string>
+    <string name="fajr_no_step_sensor">This phone doesn’t have a step sensor.</string>
+    <string name="fajr_motion_needed">Step tracking needs Physical activity permission. You can enable it under Call when the phone is unlocked.</string>
+    <string name="fajr_step_unavailable">Android couldn’t start the step sensor for this wake-up.</string>
+    <string name="fajr_end_without_steps">End without steps</string>
 </resources>

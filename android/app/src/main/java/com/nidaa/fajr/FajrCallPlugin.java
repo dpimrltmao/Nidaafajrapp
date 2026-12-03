@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -22,11 +23,13 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.TimeZone;
 import java.util.UUID;
 
 @CapacitorPlugin(name = "FajrCall", permissions = {
-    @Permission(alias = "notifications", strings = {Manifest.permission.POST_NOTIFICATIONS})
+    @Permission(alias = "notifications", strings = {Manifest.permission.POST_NOTIFICATIONS}),
+    @Permission(alias = "physicalActivity", strings = {Manifest.permission.ACTIVITY_RECOGNITION})
 })
 public class FajrCallPlugin extends Plugin {
     @Override public void load() {
@@ -90,7 +93,7 @@ public class FajrCallPlugin extends Plugin {
             FajrAlarmStorage.TEST, System.currentTimeMillis(), "", voice(call), false);
         bridge.executeOnMainThread(() -> {
             if (FajrCallService.start(getContext(), alarm, true)) call.resolve();
-            else call.reject("Android could not start the test call. Finish any active wake-up quiz and try again.");
+            else call.reject("Android could not start the test call. Finish the active wake-up and try again.");
         });
     }
 
@@ -141,8 +144,34 @@ public class FajrCallPlugin extends Plugin {
         result.put("scheduledAtMs", FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.DAILY));
         result.put("testAtMs", FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.TEST));
         result.put("callbackAtMs", FajrAlarmStorage.scheduledAt(ctx, FajrAlarmStorage.CALLBACK));
+        var sensor = FajrStepSensors.find(ctx.getSystemService(SensorManager.class));
+        result.put("stepTracking", FajrStepSensors.availability(ctx, sensor).name().toLowerCase(Locale.ROOT));
         result.put("history", FajrAlarmStorage.history(ctx));
         return result;
+    }
+
+    @PluginMethod
+    public void requestStepPermission(PluginCall call) {
+        bridge.executeOnMainThread(() -> {
+            Context ctx = getContext();
+            var sensor = FajrStepSensors.find(ctx.getSystemService(SensorManager.class));
+            if (FajrStepSensors.availability(ctx, sensor) != FajrStepCounter.Availability.PERMISSION_REQUIRED) {
+                call.resolve(status());
+                return;
+            }
+            if (getPermissionState("physicalActivity") == PermissionState.DENIED) {
+                openSettings(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + ctx.getPackageName())));
+                call.resolve(status());
+            } else {
+                requestPermissionForAlias("physicalActivity", call, "afterStepPermission");
+            }
+        });
+    }
+
+    @PermissionCallback
+    private void afterStepPermission(PluginCall call) {
+        call.resolve(status());
     }
 
     @PluginMethod

@@ -9,6 +9,7 @@ export interface LockScreenStatus {
   batteryOptimizationIgnored: boolean;
   scheduledAtMs: number;
   testAtMs: number;
+  stepTracking: 'ready' | 'no_sensor' | 'permission_required';
   callbackAtMs: number;
   history: Array<{ dateKey: string; status: 'answered' | 'confirmed' | 'missed'; atMs: number }>;
 }
@@ -35,6 +36,7 @@ interface FajrCallPlugin {
   cancelCallback(): Promise<LockScreenStatus>;
   getLockScreenStatus(): Promise<LockScreenStatus>;
   requestLockScreenPermissions(): Promise<void>;
+  requestStepPermission(): Promise<LockScreenStatus>;
   openBatteryOptimizationSettings(): Promise<void>;
 }
 
