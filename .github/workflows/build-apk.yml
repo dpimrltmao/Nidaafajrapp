@@ -63,7 +63,7 @@ jobs:
           VERSION_CODE: "21"
           VERSION_NAME: "1.0.21"
         run: |
-          ./gradlew :app:testDebugUnitTest :app:bundleRelease --no-daemon
+          bash ./gradlew :app:testDebugUnitTest :app:bundleRelease --no-daemon
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -F 'jar is unsigned.'
           mkdir -p "${RUNNER_TEMP}/nidaa-bundle"
           cp app/build/outputs/bundle/release/app-release.aab "${RUNNER_TEMP}/nidaa-bundle/Nidaa-Fajr-1.0.21-unsigned.aab"
