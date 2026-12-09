@@ -4,7 +4,6 @@
     <!-- Network & Location for local Fajr calculation -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- Wake lock screen & play Adhan reliably on locked Android devices -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />

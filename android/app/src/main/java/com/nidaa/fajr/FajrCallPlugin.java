@@ -6,12 +6,18 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.hardware.SensorManager;
+import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationManagerCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -29,6 +35,7 @@ import java.util.UUID;
 
 @CapacitorPlugin(name = "FajrCall", permissions = {
     @Permission(alias = "notifications", strings = {Manifest.permission.POST_NOTIFICATIONS}),
+    @Permission(alias = "approximateLocation", strings = {Manifest.permission.ACCESS_COARSE_LOCATION}),
     @Permission(alias = "physicalActivity", strings = {Manifest.permission.ACTIVITY_RECOGNITION})
 })
 public class FajrCallPlugin extends Plugin {
@@ -148,6 +155,63 @@ public class FajrCallPlugin extends Plugin {
         result.put("stepTracking", FajrStepSensors.availability(ctx, sensor).name().toLowerCase(Locale.ROOT));
         result.put("history", FajrAlarmStorage.history(ctx));
         return result;
+    }
+
+    @PluginMethod
+    public void getApproximateLocation(PluginCall call) {
+        bridge.executeOnMainThread(() -> {
+            if (getPermissionState("approximateLocation") == PermissionState.GRANTED) {
+                afterLocationPermission(call);
+            } else {
+                requestPermissionForAlias("approximateLocation", call, "afterLocationPermission");
+            }
+        });
+    }
+
+    @PermissionCallback
+    private void afterLocationPermission(PluginCall call) {
+        if (getPermissionState("approximateLocation") != PermissionState.GRANTED) {
+            call.reject("Location permission was not granted.");
+            return;
+        }
+        Context context = getContext();
+        LocationManager manager = context.getSystemService(LocationManager.class);
+        if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) {
+            call.reject("Android location is turned off.");
+            return;
+        }
+        String provider = Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER)
+            ? LocationManager.FUSED_PROVIDER : LocationManager.NETWORK_PROVIDER;
+        if (!manager.isProviderEnabled(provider)) {
+            call.reject("Approximate location is unavailable on this device.");
+            return;
+        }
+        Handler handler = new Handler(Looper.getMainLooper());
+        CancellationSignal cancellation = new CancellationSignal();
+        Runnable timeout = () -> {
+            cancellation.cancel();
+            call.reject("The approximate location request timed out.");
+        };
+        handler.postDelayed(timeout, 8_000);
+        try {
+            LocationManagerCompat.getCurrentLocation(manager, provider, cancellation,
+                ContextCompat.getMainExecutor(context), location -> {
+                    handler.removeCallbacks(timeout);
+                    if (cancellation.isCanceled()) return;
+                    if (location == null) {
+                        call.reject("Approximate location is unavailable right now.");
+                        return;
+                    }
+                    JSObject result = new JSObject();
+                    result.put("latitude", location.getLatitude());
+                    result.put("longitude", location.getLongitude());
+                    call.resolve(result);
+                });
+        } catch (SecurityException | IllegalArgumentException exception) {
+            handler.removeCallbacks(timeout);
+            cancellation.cancel();
+            call.reject("Approximate location is unavailable right now.");
+        }
     }
 
     @PluginMethod

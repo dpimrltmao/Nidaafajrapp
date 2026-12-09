@@ -126,3 +126,51 @@ test('the privacy policy and app fonts load without any off-device requests', as
     await server.close();
   }
 });
+
+test('Android schedules Fajr from approximate location and keeps manual selection available after denial', async () => {
+  const { preview } = await import('vite');
+  const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+  let browser;
+  try {
+    if (!server.httpServer.listening) await once(server.httpServer, 'listening');
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.addInitScript(() => {
+      window.locationLookupDenied = true;
+      const methods = ['configureDaily', 'getLockScreenStatus', 'getApproximateLocation'];
+      window.androidBridge = {};
+      window.Capacitor = {
+        PluginHeaders: [{ name: 'FajrCall', methods: methods.map(name => ({ name, rtype: 'promise' })) }],
+        nativePromise: async (_, name, options) => {
+          if (name === 'getApproximateLocation') {
+            if (window.locationLookupDenied) throw new Error('Permission denied');
+            return { latitude: 51.51, longitude: -0.13 };
+          }
+          if (name === 'configureDaily') window.fajrSchedule = options;
+          return {
+            exactAlarmAllowed: true, fullScreenAllowed: true, notificationsGranted: true,
+            channelHigh: true, history: [], scheduledAtMs: options?.enabled ? Date.now() + 600_000 : 0,
+          };
+        },
+      };
+    });
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`);
+    await page.getByTestId('topbar-armed-status').click();
+    await page.getByRole('button', { name: 'Change City' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Select Prayer Location' });
+    await dialog.getByRole('button', { name: 'Use approximate location' }).click();
+    await dialog.getByRole('alert').getByText('Could not get your location. Select your city below.').waitFor();
+    await dialog.getByRole('button', { name: /Cairo,? Egypt/i }).click();
+    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.latitude === 30.0444);
+
+    await page.evaluate(() => { window.locationLookupDenied = false; });
+    await page.getByRole('button', { name: 'Change City' }).click();
+    await dialog.getByRole('button', { name: 'Use approximate location' }).click();
+    await page.waitForFunction(() => window.fajrSchedule?.enabled
+      && window.fajrSchedule.latitude === 51.51 && window.fajrSchedule.longitude === -0.13);
+    await dialog.waitFor({ state: 'hidden' });
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

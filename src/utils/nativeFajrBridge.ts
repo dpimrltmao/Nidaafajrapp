@@ -21,6 +21,7 @@ interface Voice {
 }
 
 interface FajrCallPlugin {
+  getApproximateLocation(): Promise<{ latitude: number; longitude: number }>;
   configureDaily(options: Voice & {
     enabled: boolean;
     latitude: number;

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MapPin, Navigation, Search, X } from 'lucide-react';
 import type { CityLocation } from '../types/fajr';
 import { findNearestCity, searchCities } from '../data/cities';
+import { FajrCall, isNativeAndroid } from '../utils/nativeFajrBridge';
 
 interface CityPickerModalProps {
   open: boolean;
@@ -17,46 +18,54 @@ export function CityPickerModal({
   onSelectCity,
 }: CityPickerModalProps) {
   const [query, setQuery] = useState('');
-  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
-  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const pendingRequest = useRef(0);
 
   if (!open) return null;
 
   const filtered = searchCities(query);
 
-  const handleUseGps = () => {
-    if (!navigator.geolocation) {
-      setGpsError('Geolocation is not supported in this browser.');
-      return;
-    }
-    setGpsError(null);
-    setGpsStatus('Locating coordinates...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        const nearest = findNearestCity(latitude, longitude);
-        const browserTz =
-          Intl.DateTimeFormat().resolvedOptions().timeZone || nearest.timeZone;
+  const closePicker = () => {
+    pendingRequest.current++;
+    setLocating(false);
+    setLocationError(null);
+    onClose();
+  };
 
-        const gpsCity: CityLocation = {
-          id: `gps-${latitude.toFixed(2)}-${longitude.toFixed(2)}`,
-          name: `Near ${nearest.name}`,
-          country: nearest.country,
-          latitude,
-          longitude,
-          timeZone: browserTz,
-          isGps: true,
-        };
-        setGpsStatus(null);
-        onSelectCity(gpsCity);
-        onClose();
-      },
-      () => {
-        setGpsStatus(null);
-        setGpsError('Location permission denied. Select your city below.');
-      },
-      { timeout: 8000 }
-    );
+  const handleUseLocation = async () => {
+    const request = ++pendingRequest.current;
+    setLocationError(null);
+    setLocating(true);
+    try {
+      const { latitude, longitude } = isNativeAndroid()
+        ? await FajrCall.getApproximateLocation()
+        : await new Promise<GeolocationCoordinates>((resolve, reject) => {
+            if (!navigator.geolocation) {
+              reject(new Error('Geolocation is unavailable.'));
+              return;
+            }
+            navigator.geolocation.getCurrentPosition(
+              (position) => resolve(position.coords), reject, { timeout: 8000 }
+            );
+          });
+      if (request !== pendingRequest.current) return;
+      const nearest = findNearestCity(latitude, longitude);
+      onSelectCity({
+        id: `gps-${latitude.toFixed(2)}-${longitude.toFixed(2)}`,
+        name: `Near ${nearest.name}`,
+        country: nearest.country,
+        latitude,
+        longitude,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || nearest.timeZone,
+        isGps: true,
+      });
+      closePicker();
+    } catch {
+      if (request !== pendingRequest.current) return;
+      setLocating(false);
+      setLocationError('Could not get your location. Select your city below.');
+    }
   };
 
   return (
@@ -81,7 +90,7 @@ export function CityPickerModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closePicker}
             aria-label="Close city picker"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#9BA5B7] hover:bg-white/10 hover:text-[#F4F6FA] transition-colors"
           >
@@ -92,16 +101,17 @@ export function CityPickerModal({
         <div className="mt-4 space-y-3">
           <button
             type="button"
-            onClick={handleUseGps}
+            onClick={handleUseLocation}
+            disabled={locating}
             className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-[#E2A856]/40 bg-[#E2A856]/12 px-4 py-2.5 text-sm font-semibold text-[#E2A856] hover:bg-[#E2A856]/20 transition-colors"
           >
             <Navigation className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{gpsStatus ?? 'Use Current GPS Location'}</span>
+            <span>{locating ? 'Finding your location…' : 'Use approximate location'}</span>
           </button>
 
-          {gpsError && (
+          {locationError && (
             <p role="alert" className="text-xs text-[#FCA5A5]">
-              {gpsError}
+              {locationError}
             </p>
           )}
 
@@ -139,7 +149,7 @@ export function CityPickerModal({
                     type="button"
                     onClick={() => {
                       onSelectCity(city);
-                      onClose();
+                      closePicker();
                     }}
                     className={`w-full min-h-[52px] flex items-center justify-between gap-3 px-3 py-3 text-left rounded-xl transition-colors ${
                       selected
