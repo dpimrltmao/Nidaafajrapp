@@ -1,8 +1,11 @@
-name: Build Android APK
+name: Package unsigned Nidaa Fajr 1.0.22
 
 on:
   push:
-  workflow_dispatch:
+    branches: [codex/nidaa-aab-download-22]
+
+permissions:
+  contents: read
 
 jobs:
   build-apk:
@@ -11,6 +14,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: 893e7b17f5b4eb1eded21ce6f72388fdba1a8ba1
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -52,54 +57,20 @@ jobs:
           npm run build
           npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build unsigned release bundle
         working-directory: android
         env:
-          VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 1.0.${{ github.run_number }}
+          VERSION_CODE: "22"
+          VERSION_NAME: "1.0.22"
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug testDebugUnitTest --no-daemon
-
-      - name: Upload Debug APK artifact
+          bash ./gradlew :app:testDebugUnitTest :app:bundleRelease --no-daemon
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | grep -F 'jar is unsigned.'
+          mkdir -p "${RUNNER_TEMP}/nidaa-bundle"
+          cp app/build/outputs/bundle/release/app-release.aab "${RUNNER_TEMP}/nidaa-bundle/Nidaa-Fajr-1.0.22-unsigned.aab"
+      - name: Upload bundle for local signing
         uses: actions/upload-artifact@v4
         with:
-          name: Nidaa-Fajr-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Build Signed Production APK & App Bundle (AAB)
-        if: github.ref == 'refs/heads/main'
-        id: release_build
-        working-directory: android
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 1.0.${{ github.run_number }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release-keystore.jks"
-            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
-            ./gradlew assembleRelease bundleRelease --no-daemon
-            rm -f "$RUNNER_TEMP/release-keystore.jks"
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Skipping signed release build: signing secrets not yet configured."
-            echo "built=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload Signed Release APK artifact
-        if: steps.release_build.outputs.built == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Nidaa-Fajr-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
-
-      - name: Upload Signed Release AAB (Google Play)
-        if: steps.release_build.outputs.built == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Nidaa-Fajr-release-aab
-          path: android/app/build/outputs/bundle/release/app-release.aab
+          name: Nidaa-Fajr-1.0.22-unsigned
+          path: ${{ runner.temp }}/nidaa-bundle/Nidaa-Fajr-1.0.22-unsigned.aab
+          retention-days: 30
+          if-no-files-found: error
