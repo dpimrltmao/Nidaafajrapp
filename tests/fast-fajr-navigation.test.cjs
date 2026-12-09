@@ -86,3 +86,43 @@ async function readSolution(quiz) {
   assert.ok(question);
   return Number(question[1]) + Number(question[2]);
 }
+
+test('the privacy policy and app fonts load without any off-device requests', async () => {
+  const { preview } = await import('vite');
+  const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+  let browser;
+  try {
+    if (!server.httpServer.listening) await once(server.httpServer, 'listening');
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+    browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_EXECUTABLE_PATH,
+    });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const remote = [];
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin) return route.continue();
+      remote.push(url.href);
+      return route.abort();
+    });
+    await page.goto(origin);
+    const families = ['Fraunces', 'JetBrains Mono', 'Plus Jakarta Sans'];
+    const loaded = await page.evaluate(async (names) => Promise.all(names.map(async (name) => {
+      const faces = await document.fonts.load(`600 20px "${name}"`, 'Nidaa Fajr');
+      return faces.some((face) => face.status === 'loaded');
+    })), families);
+    assert.deepEqual(loaded, [true, true, true]);
+
+    const navigation = page.getByRole('navigation', { name: 'App screens' });
+    await navigation.getByRole('link', { name: 'Call', exact: true }).click();
+    await page.getByRole('link', { name: 'Privacy Policy' }).click();
+    await page.getByRole('heading', { name: 'Nidaa Fajr Privacy Policy', exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/privacy.html');
+    await page.goBack();
+    assert.equal(await navigation.getByRole('link', { name: 'Call', exact: true }).getAttribute('aria-current'), 'page');
+    assert.deepEqual(remote, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

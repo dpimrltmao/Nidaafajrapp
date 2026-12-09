@@ -635,6 +635,9 @@ export default function App() {
             ? 'Android schedules wake-up calls on this device.'
             : 'Keep this tab open overnight on web, or install the Android APK for locked-screen wake calls.'}
         </span>
+        <a href="/privacy.html" className="inline-flex min-h-[44px] items-center text-sm text-[#E2A856] underline underline-offset-4">
+          Privacy Policy
+        </a>
       </footer>
 
       <AppNavigation activeTab={activeTab} mobile />
