@@ -29,9 +29,9 @@ final class FajrAlarmStorage {
     private static final String[] SLOTS = {DAILY, CALLBACK, TEST};
     private static final long MAX_LATENESS = 120_000;
 
-    record Voice(String name, String subtitle, String muezzin, boolean gentle, boolean early, boolean maximum) {
+    record Voice(String name, String subtitle, String muezzin, boolean gentle, boolean early, boolean maximum, boolean recitation) {
         Voice(String name, String subtitle, String muezzin) {
-            this(name, subtitle, muezzin, "dawn_chime".equals(muezzin), false, false);
+            this(name, subtitle, muezzin, "dawn_chime".equals(muezzin), false, false, true);
         }
 
         Voice {
@@ -56,8 +56,8 @@ final class FajrAlarmStorage {
     }
 
     // Re-read the current opt-in at delivery, including queued tests and callbacks.
-    static synchronized boolean setMaximum(Context ctx, boolean maximum) {
-        return prefs(ctx).edit().putBoolean("maximum", maximum).commit();
+    static synchronized boolean setPreferences(Context ctx, boolean maximum, boolean recitation) {
+        return prefs(ctx).edit().putBoolean("maximum", maximum).putBoolean("recitation", recitation).commit();
     }
 
     static synchronized void disableDaily(Context ctx) {
@@ -90,7 +90,8 @@ final class FajrAlarmStorage {
             .putString("lat", Double.toString(latitude)).putString("lon", Double.toString(longitude))
             .putString("zone", zone).putString("method", method).putInt("offset", offset)
             .putString("name", voice.name()).putString("subtitle", voice.subtitle()).putString("muezzin", voice.muezzin())
-            .putBoolean("maximum", voice.maximum()).putBoolean("gentle", voice.gentle()).putBoolean("callback", callback).commit();
+            .putBoolean("maximum", voice.maximum()).putBoolean("recitation", voice.recitation())
+            .putBoolean("gentle", voice.gentle()).putBoolean("callback", callback).commit();
         if (!saved) return false;
         cancelLegacy(ctx);
         if (changed) cancel(ctx, DAILY);
@@ -141,7 +142,8 @@ final class FajrAlarmStorage {
         if (occurrence == null) return;
         String id = p.getString("muezzin", "");
         Voice voice = new Voice(p.getString("name", ""), p.getString("subtitle", ""), id,
-            p.getBoolean("gentle", "dawn_chime".equals(id)), p.getInt("offset", 0) < 0, p.getBoolean("maximum", false));
+            p.getBoolean("gentle", "dawn_chime".equals(id)), p.getInt("offset", 0) < 0, p.getBoolean("maximum", false),
+            p.getBoolean("recitation", true));
         boolean callback = p.getBoolean("callback", false);
         Alarm previous = read(p, DAILY);
         if (previous != null && previous.at() <= now && now - previous.at() <= MAX_LATENESS && !restore) {
@@ -257,7 +259,8 @@ final class FajrAlarmStorage {
         return new Alarm(id, slot, p.getLong(slot + "At", 0), p.getString(slot + "Date", ""),
             new Voice(p.getString(slot + "Name", ""), p.getString(slot + "Subtitle", ""), voice,
                 p.getBoolean(slot + "Gentle", "dawn_chime".equals(voice)),
-                p.getBoolean(slot + "Early", !TEST.equals(slot) && p.getInt("offset", 0) < 0), p.getBoolean("maximum", false)),
+                p.getBoolean(slot + "Early", !TEST.equals(slot) && p.getInt("offset", 0) < 0), p.getBoolean("maximum", false),
+                p.getBoolean("recitation", true)),
             p.getBoolean(slot + "Callback", false));
     }
 

@@ -12,6 +12,35 @@ import org.junit.Test;
 public class FajrWakeSessionTest {
     private final FajrWakeSession session = new FajrWakeSession(new Random(14));
 
+    @Test public void oldSelectionsKeepDefaultsAndMigrateGentleToSeparateFlag() {
+        for (String old : new String[]{"makkah", "madinah", "alaqsa", "dawn_chime", "unknown"}) {
+            var voice = new FajrAlarmStorage.Voice("Fajr", "Adhan", old);
+            assertTrue(voice.recitation());
+            assertFalse(voice.maximum());
+            assertEquals("dawn_chime".equals(old), voice.gentle());
+            assertEquals("malmo", voice.muezzin());
+        }
+    }
+
+    @Test public void recitationOffStillRequiresCorrectMathAndAllSteps() {
+        FajrWakeSession off = new FajrWakeSession(new Random(14), false);
+        assertTrue(off.beginAdhan(false));
+        assertFalse(off.select(off.first() + off.second() - 2));
+        assertEquals(FajrWakeSession.Phase.QUIZ, off.phase());
+        assertTrue(off.select(off.first() + off.second()));
+        assertEquals(FajrWakeSession.Phase.WALK, off.phase());
+        assertFalse(off.advanceRecitation());
+        off.startSteps(FajrStepCounter.Mode.DETECTOR, 100);
+        for (int n = 1; n <= FajrStepCounter.GOAL; n++) {
+            assertEquals(FajrWakeSession.Outcome.MISSED, off.outcome());
+            assertTrue(off.stepEvent(100 + n, 1));
+        }
+        assertEquals(FajrWakeSession.Outcome.CONFIRMED, off.outcome());
+        FajrWakeSession answered = new FajrWakeSession(new Random(14), false);
+        assertTrue(answered.beginAdhan(true));
+        assertEquals(FajrWakeSession.Phase.WALK, answered.phase());
+    }
+
     @Test public void answerStartsAdhanOnceAndOpensWalkDirectly() {
         assertTrue(session.beginAdhan(true));
         assertEquals(FajrWakeSession.Phase.WALK, session.phase());

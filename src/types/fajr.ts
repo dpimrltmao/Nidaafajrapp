@@ -33,6 +33,7 @@ export interface CallSettings {
   muezzin: MuezzinId;
   gentle: boolean;
   maximum: boolean;
+  recitation: boolean;
   autoCallbackOnMiss: boolean;
   use24Hour: boolean;
   method: CalculationMethodId;

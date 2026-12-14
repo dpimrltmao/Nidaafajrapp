@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: CallSettings = {
   muezzin: 'malmo',
   gentle: false,
   maximum: false,
+  recitation: true,
   autoCallbackOnMiss: true,
   use24Hour: false,
   method: 'ISNA',
@@ -172,6 +173,7 @@ export function loadPersistedSettings(defaults: Partial<CallSettings> = {}): Cal
       result.method = DEFAULT_SETTINGS.method;
     }
     if (!Number.isInteger(result.offsetMinutes) || result.offsetMinutes < -30 || result.offsetMinutes > 0) result.offsetMinutes = 0;
+    result.recitation = result.recitation !== false;
     result.maximum = result.maximum === true;
     result.gentle = result.gentle === true || result.muezzin === 'dawn_chime';
     result.muezzin = DEFAULT_SETTINGS.muezzin;

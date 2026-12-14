@@ -172,8 +172,9 @@ export default function App() {
       muezzin: settings.muezzin,
       gentle: settings.gentle,
       maximum: settings.maximum,
+      recitation: settings.recitation,
       callback: settings.autoCallbackOnMiss,
-    }) : FajrCall.disableDaily({ maximum: settings.maximum });
+    }) : FajrCall.disableDaily({ maximum: settings.maximum, recitation: settings.recitation });
     update.then((status) => {
       if (!disposed) setLockScreenStatus(status);
     }).catch((error) => {
@@ -185,7 +186,7 @@ export default function App() {
     return () => { disposed = true; };
   }, [
     androidNative, city, zone, settings.armed, settings.method, settings.offsetMinutes,
-    settings.callerName, settings.callerSubtitle, settings.muezzin, settings.gentle, settings.maximum, settings.autoCallbackOnMiss,
+    settings.callerName, settings.callerSubtitle, settings.muezzin, settings.gentle, settings.maximum, settings.recitation, settings.autoCallbackOnMiss,
   ]);
 
   const refreshNativeStatus = useCallback(async () => {
@@ -449,6 +450,7 @@ export default function App() {
     muezzin: settings.muezzin,
     gentle: settings.gentle,
     maximum: settings.maximum,
+    recitation: settings.recitation,
   };
 
   const handleStartFastFajr = () => {

@@ -143,7 +143,10 @@ public class FajrCallService extends Service {
 
     static void selectAnswer(String id, int choice) {
         if (active(id) == null || current.wakeSession.phase() != FajrWakeSession.Phase.QUIZ) return;
-        if (current.wakeSession.select(choice)) current.updateNotification();
+        if (current.wakeSession.select(choice)) {
+            if (current.wakeSession.phase() == FajrWakeSession.Phase.WALK) current.startWalk();
+            else current.updateNotification();
+        }
         notifyObservers();
     }
 
@@ -207,7 +210,7 @@ public class FajrCallService extends Service {
             clearSession();
         }
         session = next;
-        wakeSession = new FajrWakeSession(new Random());
+        wakeSession = new FajrWakeSession(new Random(), session.voice().recitation());
         sensors = getSystemService(SensorManager.class);
         stepSensor = FajrStepSensors.find(sensors);
         stepAvailability = FajrStepSensors.availability(this, stepSensor);

@@ -13,6 +13,7 @@ import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 
 import androidx.core.app.NotificationManagerCompat;
@@ -30,7 +31,6 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 import java.util.ArrayList;
 import java.util.Locale;
-import android.os.SystemClock;
 import java.util.UUID;
 
 @CapacitorPlugin(name = "FajrCall", permissions = {
@@ -46,7 +46,8 @@ public class FajrCallPlugin extends Plugin {
 
     @PluginMethod
     public void disableDaily(PluginCall call) {
-        FajrAlarmStorage.setMaximum(getContext(), call.getBoolean("maximum", false));
+        FajrAlarmStorage.setPreferences(getContext(), call.getBoolean("maximum", false),
+            call.getBoolean("recitation", true));
         FajrAlarmStorage.disableDaily(getContext());
         call.resolve(status());
     }
@@ -126,7 +127,8 @@ public class FajrCallPlugin extends Plugin {
     private FajrAlarmStorage.Voice voice(PluginCall call) {
         return new FajrAlarmStorage.Voice(
             call.getString("callerName"), call.getString("callerSubtitle"), call.getString("muezzin"),
-            call.getBoolean("gentle", false), call.getInt("offsetMinutes", 0) < 0, call.getBoolean("maximum", false));
+            call.getBoolean("gentle", false), call.getInt("offsetMinutes", 0) < 0, call.getBoolean("maximum", false),
+            call.getBoolean("recitation", true));
     }
 
     @Override protected void handleOnResume() {

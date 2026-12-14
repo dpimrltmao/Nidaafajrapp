@@ -26,12 +26,13 @@ interface Voice {
   muezzin: MuezzinId;
   gentle: boolean;
   maximum: boolean;
+  recitation: boolean;
 }
 
 interface FajrCallPlugin {
   getApproximateLocation(): Promise<{ latitude: number; longitude: number }>;
   openSoundSettings(): Promise<void>;
-  disableDaily(options: {maximum: boolean}): Promise<LockScreenStatus>;
+  disableDaily(options: {maximum: boolean; recitation: boolean}): Promise<LockScreenStatus>;
   configureDaily(options: Voice & {
     enabled: boolean;
     locationConfirmed: true;

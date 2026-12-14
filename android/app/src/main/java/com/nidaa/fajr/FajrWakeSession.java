@@ -15,6 +15,7 @@ final class FajrWakeSession {
     private static final long MIN_COUNT_INTERVAL_MS = 650;
 
     private Phase phase = Phase.RINGING;
+    private final boolean recitationEnabled;
     private boolean answered;
     private boolean incorrect;
     private int recitations;
@@ -26,6 +27,11 @@ final class FajrWakeSession {
     private final List<Integer> choices;
 
     FajrWakeSession(Random random) {
+        this(random, true);
+    }
+
+    FajrWakeSession(Random random, boolean recitationEnabled) {
+        this.recitationEnabled = recitationEnabled;
         first = 12 + random.nextInt(7);
         second = 6 + random.nextInt(8);
         int sum = first + second;
@@ -57,7 +63,7 @@ final class FajrWakeSession {
         if (phase != Phase.QUIZ || !choices.contains(choice)) return false;
         incorrect = choice != first + second;
         if (incorrect) return false;
-        phase = Phase.RECITATION;
+        phase = recitationEnabled ? Phase.RECITATION : Phase.WALK;
         return true;
     }
 

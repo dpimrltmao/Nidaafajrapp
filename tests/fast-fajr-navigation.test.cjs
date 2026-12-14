@@ -140,7 +140,7 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.addInitScript(() => {
       window.locationLookupDenied = true;
-      const methods = ['disableDaily', 'configureDaily', 'getLockScreenStatus', 'getApproximateLocation'];
+      const methods = ['testNow', 'scheduleTest', 'disableDaily', 'configureDaily', 'getLockScreenStatus', 'getApproximateLocation'];
       window.androidBridge = {};
       window.Capacitor = {
         PluginHeaders: [{ name: 'FajrCall', methods: methods.map(name => ({ name, rtype: 'promise' })) }],
@@ -150,7 +150,9 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
             return { latitude: 51.51, longitude: -0.13 };
           }
           if (name === 'configureDaily') window.fajrSchedule = options;
+          if (name === 'scheduleTest' || name === 'testNow') window.preview = options;
           return {
+            alarmLevel: 1, alarmMax: 7, externalOutput: true, interruptionFilter: 2,
             exactAlarmAllowed: true, fullScreenAllowed: true, notificationsGranted: true,
             channelHigh: true, history: [], scheduledAtMs: options?.enabled ? Date.now() + 600_000 : 0,
           };
@@ -188,6 +190,90 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     await dialog.getByRole('searchbox').fill('Leicester, UK');
     await dialog.getByRole('button', {name:/Leicester · England/}).click();
     await page.waitForFunction(() => window.fajrSchedule.method === 'MWL' && window.fajrSchedule.timeZone === 'Europe/London' && window.fajrSchedule.latitude === 52.6386);
+    const nav = page.getByRole('navigation', { name: 'App screens' });
+    await nav.getByRole('link', {name:'Call', exact:true}).click();
+    await page.getByText('1 / 7', {exact:true}).waitFor();
+    await page.getByText(/low or muted/).waitFor();
+    await page.getByText(/Check Do Not Disturb/).waitFor();
+    await page.getByText(/External audio connected/).waitFor();
+    const recitation = page.getByLabel(/Surah recitation after/);
+    const maximum = page.getByLabel('Maximum Wake-Up Volume');
+    assert.equal(await recitation.isChecked(), true);
+    assert.equal(await maximum.isChecked(), false);
+    await recitation.uncheck();
+    await maximum.check();
+    await page.getByRole('button', {name:'10m early'}).click();
+    await page.getByText(/Pre-Fajr reminder only/).waitFor();
+    await page.waitForFunction(() => window.fajrSchedule.maximum && !window.fajrSchedule.recitation && window.fajrSchedule.offsetMinutes === -10);
+    await page.reload();
+    await page.waitForFunction(() => window.fajrSchedule?.maximum && window.fajrSchedule.recitation === false);
+    assert.equal(await recitation.isChecked(), false);
+    await page.getByRole('button', {name:'Test alarm volume'}).click();
+    await page.waitForFunction(() => window.preview?.maximum && !window.preview.recitation);
+    await page.getByTestId('fast-fajr-button').click();
+    await page.waitForFunction(() => window.preview?.triggerAtMs > Date.now() && window.preview.maximum && !window.preview.recitation);
+    await recitation.check();
+    await maximum.uncheck();
+    await page.waitForFunction(() => window.fajrSchedule.recitation && !window.fajrSchedule.maximum);
+    await nav.getByRole('link', {name:'Muezzin'}).click();
+    await page.evaluate(() => {
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        window.previewAudio = this;
+        return play.call(this);
+      };
+    });
+    await page.getByRole('button', {name:/Preview Malmö/}).click();
+    await page.waitForFunction(() => window.previewAudio?.src.endsWith('/audio/malmo.mp3')
+      && window.previewAudio.currentTime > 0.1 && Math.abs(window.previewAudio.duration - 237) < 0.5);
+    await page.getByRole('button', {name:/Stop preview/}).click();
+    assert.equal(await page.evaluate(() => window.previewAudio.paused), true);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
+test('upgrade keeps the ambiguous New York entry paused and validates manual offline input', async () => {
+  const { preview } = await import('vite');
+  const server = await preview({ preview:{host:'127.0.0.1', port:0} });
+  let browser;
+  try {
+    if (!server.httpServer.listening) await once(server.httpServer, 'listening');
+    browser = await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE_PATH});
+    const page = await browser.newPage({viewport:{width:360,height:740}});
+    await page.addInitScript(() => {
+      if (localStorage.getItem('nidaa_settings_v1')) return;
+      localStorage.setItem('nidaa_settings_v1', JSON.stringify({armed:true, muezzin:'dawn_chime', method:'EGYPTIAN'}));
+      localStorage.setItem('nidaa_city_v1', JSON.stringify({id:'new-york', name:'New York', country:'United States',
+        latitude:40.7128, longitude:-74.006, timeZone:'America/New_York'}));
+    });
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`);
+    await page.getByText(/Confirm saved location/).waitFor();
+    assert.equal(await page.getByTestId('topbar-armed-status').getAttribute('aria-checked'), 'false');
+    assert.equal(await page.getByTestId('next-call-time').count(), 0);
+    await page.getByText(/Confirm saved location/).click();
+    await page.getByTestId('next-call-time').waitFor();
+    await page.reload();
+    await page.getByRole('button', {name:'Change City'}).click();
+    await page.context().setOffline(true);
+    await page.getByText(/Enter coordinates and/).click();
+    await page.getByLabel(/Latitude/).fill('91');
+    await page.getByLabel(/Longitude/).fill('5.412');
+    const confirm = page.getByRole('button', {name:'Confirm location'});
+    assert.ok(await confirm.isDisabled());
+    await page.getByLabel(/Latitude/).fill('51.594');
+    await page.getByLabel(/IANA time zone/).fill('No/SuchCity');
+    assert.ok(await confirm.isDisabled());
+    await page.getByLabel(/IANA time zone/).fill('Europe/Amsterdam');
+    await confirm.click();
+    await page.waitForFunction(() => JSON.parse(localStorage.nidaa_city_v1).latitude === 51.594);
+    const settings = await page.evaluate(() => JSON.parse(localStorage.nidaa_settings_v1));
+    assert.equal(settings.method,'EGYPTIAN');
+    assert.equal(settings.recitation,true);
+    assert.equal(settings.muezzin,'malmo');
+    assert.equal(settings.gentle,true);
+    assert.equal(settings.armed,false);
   } finally {
     await browser?.close();
     await server.close();

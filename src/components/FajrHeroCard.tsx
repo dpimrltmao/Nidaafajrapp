@@ -97,7 +97,7 @@ export function FajrHeroCard({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-white/8 pb-6">
           <div>
             <p className="text-sm font-medium text-[#9BA5B7]">
-              {settings.offsetMinutes < 0 ? 'Pre-Fajr reminder' : isAndroidNative && !lockScreenStatus?.scheduledAtMs
+              {settings.offsetMinutes < 0 ? 'Pre-Fajr reminder' : !settings.armed || (isAndroidNative && !lockScreenStatus?.scheduledAtMs)
                 ? 'Estimated Fajr wake-up time'
                 : 'Next scheduled Fajr wake-up call'}
               {settings.offsetMinutes !== 0 && (
