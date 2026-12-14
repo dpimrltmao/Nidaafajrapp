@@ -4,6 +4,10 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 import android.app.Instrumentation;
+import android.app.KeyguardManager;
+import android.os.PowerManager;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 import android.content.Context;
 import android.media.AudioManager;
 import android.os.SystemClock;
@@ -41,6 +45,13 @@ public class FastFajrPlaybackTest {
         int media = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
         int ring = audio.getStreamVolume(AudioManager.STREAM_RING);
         String history = FajrAlarmStorage.history(ctx).toString();
+        boolean locked = "true".equals(InstrumentationRegistry.getArguments().getString("locked"));
+        var power = ctx.getSystemService(PowerManager.class);
+        var keyguard = ctx.getSystemService(KeyguardManager.class);
+        if (locked) {
+            assertFalse("Screen must start off", power.isInteractive());
+            assertTrue("Keyguard must start locked", keyguard.isKeyguardLocked());
+        }
         assertFalse(audio.isVolumeFixed());
         try {
             audio.setStreamVolume(stream, 1, 0);
@@ -54,6 +65,11 @@ public class FastFajrPlaybackTest {
                 FajrAlarmStorage.reconcile(ctx, true);
                 await("Fast Fajr did not ring", () -> FajrCallService.playing(id, false));
                 assertEquals(audio.getStreamMaxVolume(stream), audio.getStreamVolume(stream));
+                if (locked) {
+                    await("Call did not appear over lock screen", () -> power.isInteractive()
+                        && ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                            .stream().anyMatch(activity -> activity instanceof FajrCallActivity));
+                }
                 assertEquals(media, audio.getStreamVolume(AudioManager.STREAM_MUSIC));
                 assertEquals(ring, audio.getStreamVolume(AudioManager.STREAM_RING));
                 instrumentation.runOnMainSync(() -> FajrCallService.act(id, FajrCallService.DECLINE));
