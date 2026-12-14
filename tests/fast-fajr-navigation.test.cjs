@@ -34,6 +34,9 @@ test('Fast Fajr survives tab switches and Back; both quiz paths keep tests out o
     await page.getByRole('button', { name: 'Choose location' }).click();
     await page.getByRole('button', { name: /London · United Kingdom/ }).click();
     await page.getByRole('heading', { name: /today's prayer times/i }).waitFor();
+    await page.waitForFunction(() => Array.from(document.images).some(img =>
+      img.src.includes('fajr_horizon_banner') && img.complete && img.naturalWidth > 0));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await streakTab.click();
     await page.getByRole('heading', { name: '7-Day Fajr Call Consistency' }).waitFor();
     const historyBefore = await page.getByTestId('streak-count').textContent();
@@ -53,6 +56,11 @@ test('Fast Fajr survives tab switches and Back; both quiz paths keep tests out o
     await page.clock.fastForward(11_000);
 
     const call = page.getByTestId('call-overlay');
+    const ripple = call.locator('.animate-ring-ripple');
+    await ripple.waitFor({ state: 'attached' });
+    assert.equal(await ripple.evaluate(el => getComputedStyle(el).animationName), 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.notEqual(await ripple.evaluate(el => getComputedStyle(el).animationName), 'none');
     await call.getByRole('button', { name: 'Decline Fajr call' }).click();
     const quiz = call.getByRole('region', { name: 'Wake verification challenge' });
     await quiz.waitFor();
@@ -148,8 +156,13 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
         PluginHeaders: [{ name: 'FajrCall', methods: methods.map(name => ({ name, rtype: 'promise' })) }],
         nativePromise: async (_, name, options) => {
           if (name === 'getApproximateLocation') {
-            if (window.locationLookupDenied) throw new Error('Permission denied');
-            return { latitude: 52.180217, longitude: -1.574812 };
+            if (window.locationLookupDenied) throw Object.assign(new Error('Permission denied'), {
+              data: {androidApi: 37, permission: 'approximate denied', providers: {}, elapsedMs: 6},
+            });
+            return { latitude: 52.180217, longitude: -1.574812,
+              diagnostics: { androidApi: 37, permission: 'approximate granted', location: 'on',
+                providers: { 'Play services': 'received position', fused: 'waiting' }, source: 'Play services', elapsedMs: 90 },
+            };
           }
           if (name === 'configureDaily') window.fajrSchedule = options;
           if (name === 'scheduleTest' || name === 'testNow') window.preview = options;
@@ -167,6 +180,14 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     const dialog = page.getByRole('dialog', { name: 'Select Prayer Location' });
     await dialog.getByRole('button', { name: 'Use approximate location' }).click();
     await dialog.getByText(/Permission denied/).waitFor();
+    await dialog.getByText('Location check details').click();
+    await dialog.getByText('approximate denied').waitFor();
+    await page.evaluate(() => { window.locationLookupDenied = false; });
+    await dialog.getByRole('button', { name: 'Retry approximate location' }).click();
+    await dialog.getByRole('button', { name: 'Confirm location' }).waitFor();
+    await dialog.getByText('Location check details').click();
+    await dialog.getByText('received position').waitFor();
+    await dialog.getByRole('button', { name: 'Back to search' }).click();
     await dialog.getByRole('button', { name: /Cairo · Egypt/i }).click();
     await page.getByTestId('hero-armed-switch').click();
     await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.latitude === 30.0444);

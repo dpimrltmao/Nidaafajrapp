@@ -32,6 +32,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.location.CurrentLocationRequest;
 import com.google.android.gms.location.Granularity;
 import com.google.android.gms.location.LocationServices;
@@ -177,6 +178,9 @@ public class FajrCallPlugin extends Plugin {
         return result;
     }
 
+    private static final String LOCATION_TAG = "NidaaLocation";
+    private LocationRequest activeLocation;
+
     @PluginMethod
     public void getApproximateLocation(PluginCall call) {
         bridge.executeOnMainThread(() -> {
@@ -191,55 +195,82 @@ public class FajrCallPlugin extends Plugin {
 
     @PermissionCallback
     private void afterLocationPermission(PluginCall call) {
-        if (getPermissionState("approximateLocation") != PermissionState.GRANTED) {
-            call.reject("Location permission denied. Allow approximate location under Android app permissions.");
-            return;
+        if (activeLocation != null) {
+            activeLocation.fail("Location request replaced.", "LOCATION_REPLACED");
         }
-        LocationManager manager = getContext().getSystemService(LocationManager.class);
-        try {
-            if (manager == null) {
-                call.reject("No Android location service is available.");
-            } else if (!LocationManagerCompat.isLocationEnabled(manager)) {
-                call.reject("Turn on Location in Android settings.");
-            } else {
-                new LocationRequest(call).start(manager);
-            }
-        } catch (SecurityException e) {
-            call.reject("Android restricted location access. Check app permissions.");
-        }
+        LocationRequest request = new LocationRequest(call);
+        activeLocation = request;
+        request.start();
     }
 
-    // Try Google Play services and Android providers independently. Complete on the main thread.
+    @Override protected void handleOnDestroy() {
+        if (activeLocation != null) activeLocation.finish();
+        super.handleOnDestroy();
+    }
+
+    // Try Google Play services and Android providers independently on the main thread.
     private final class LocationRequest {
+        private static final long TIMEOUT_MS = 15_000;
         private final PluginCall call;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private final ArrayList<CancellationSignal> signals = new ArrayList<>();
-        private static final String TAG = "NidaaLocation";
         private final CancellationTokenSource playServicesToken = new CancellationTokenSource();
+        private final JSObject diagnostics = new JSObject();
+        private final JSObject outcomes = new JSObject();
+        private final long startedAt = SystemClock.elapsedRealtime();
         private int outstanding;
         private boolean done;
-        private final Runnable timeout = () -> fail("No recent position after 15 seconds. Check Android Location Accuracy or choose your city below.");
+        private final Runnable timeout = () -> fail(
+            "No recent position after 15 seconds. Check Android Location Accuracy or choose your city below.",
+            "LOCATION_TIMEOUT"
+        );
 
-        LocationRequest(PluginCall call) { this.call = call; }
+        LocationRequest(PluginCall call) {
+            this.call = call;
+            diagnostics.put("androidApi", Build.VERSION.SDK_INT);
+            diagnostics.put("providers", outcomes);
+        }
 
-        void start(LocationManager manager) {
-            ArrayList<String> providers = new ArrayList<>();
-            if (Build.VERSION.SDK_INT >= 31) providers.add(LocationManager.FUSED_PROVIDER);
-            providers.add(LocationManager.NETWORK_PROVIDER);
-            providers.removeIf(name -> {
-                try { return !manager.isProviderEnabled(name); }
-                catch (IllegalArgumentException | SecurityException unavailable) { return true; }
-            });
-            Context context = getContext();
-            boolean playServices = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
-                == ConnectionResult.SUCCESS;
-            outstanding = providers.size() + (playServices ? 1 : 0);
-            Log.i(TAG, "Approximate request. Android providers=" + providers + ", Play services=" + playServices);
-            if (outstanding == 0) {
-                fail("No approximate location provider is enabled.");
+        void start() {
+            PermissionState permission = getPermissionState("approximateLocation");
+            diagnostics.put("permission", permission == PermissionState.GRANTED ? "approximate granted" : "approximate denied");
+            if (permission != PermissionState.GRANTED) {
+                fail("Location permission denied. Allow approximate location under Android app permissions.",
+                    "LOCATION_PERMISSION");
                 return;
             }
-            handler.postDelayed(timeout, 15_000);
+            Context context = getContext();
+            LocationManager manager = context.getSystemService(LocationManager.class);
+            if (manager == null) {
+                fail("No Android location service is available.", "LOCATION_UNAVAILABLE");
+                return;
+            }
+            try {
+                boolean enabled = LocationManagerCompat.isLocationEnabled(manager);
+                diagnostics.put("location", enabled ? "on" : "off");
+                if (!enabled) {
+                    fail("Turn on Location in Android settings.", "LOCATION_OFF");
+                    return;
+                }
+            } catch (SecurityException restricted) {
+                fail("Android restricted location access. Check app permissions.", "LOCATION_RESTRICTED");
+                return;
+            }
+
+            ArrayList<String> providers = new ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 31) addProvider(manager, LocationManager.FUSED_PROVIDER, providers);
+            addProvider(manager, LocationManager.NETWORK_PROVIDER, providers);
+
+            int playStatus = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context);
+            boolean playServices = playStatus == ConnectionResult.SUCCESS;
+            outcomes.put("Play services", playServices ? "waiting" : "unavailable (" + playStatus + ")");
+            outstanding = providers.size() + (playServices ? 1 : 0);
+            if (outstanding == 0) {
+                fail("No approximate location provider is enabled.", "LOCATION_NO_PROVIDER");
+                return;
+            }
+
+            handler.postDelayed(timeout, TIMEOUT_MS);
             if (playServices) requestPlayServices(context);
             for (String provider : providers) {
                 if (done) break;
@@ -248,9 +279,23 @@ public class FajrCallPlugin extends Plugin {
                 try {
                     LocationManagerCompat.getCurrentLocation(manager, provider, signal,
                         ContextCompat.getMainExecutor(context), fix -> accept(provider, fix));
+                } catch (SecurityException unavailable) {
+                    unavailable(provider, "permission restricted");
                 } catch (RuntimeException unavailable) {
                     unavailable(provider, "request unavailable");
                 }
+            }
+        }
+
+        private void addProvider(LocationManager manager, String name, ArrayList<String> providers) {
+            try {
+                boolean enabled = manager.isProviderEnabled(name);
+                outcomes.put(name, enabled ? "waiting" : "disabled or unavailable");
+                if (enabled) providers.add(name);
+            } catch (SecurityException restricted) {
+                outcomes.put(name, "permission restricted");
+            } catch (IllegalArgumentException missing) {
+                outcomes.put(name, "unavailable");
             }
         }
 
@@ -260,17 +305,21 @@ public class FajrCallPlugin extends Plugin {
                     .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
                     .setGranularity(Granularity.GRANULARITY_COARSE)
                     .setMaxUpdateAgeMillis(120_000)
-                    .setDurationMillis(14_000)
+                    .setDurationMillis(TIMEOUT_MS - 1000)
                     .build();
                 LocationServices.getFusedLocationProviderClient(context)
                     .getCurrentLocation(request, playServicesToken.getToken())
                     .addOnCompleteListener(ContextCompat.getMainExecutor(context), task -> {
                         if (!task.isSuccessful()) {
-                            unavailable("Play services", "request failed");
+                            String reason = task.getException() instanceof ApiException api
+                                ? "API status " + api.getStatusCode() : "request failed";
+                            unavailable("Play services", reason);
                             return;
                         }
                         accept("Play services", task.getResult());
                     });
+            } catch (SecurityException restricted) {
+                unavailable("Play services", "permission restricted");
             } catch (RuntimeException unavailable) {
                 unavailable("Play services", "request unavailable");
             }
@@ -278,38 +327,51 @@ public class FajrCallPlugin extends Plugin {
 
         private void accept(String provider, Location fix) {
             if (done) return;
-            if (fix == null || !PrayerLocation.usableFix(
-                    SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos(),
-                    fix.getLatitude(), fix.getLongitude())) {
-                unavailable(provider, "no recent usable position");
+            if (fix == null) {
+                unavailable(provider, "no position");
                 return;
             }
-            Log.i(TAG, provider + " returned an approximate position");
+            if (!PrayerLocation.usableFix(
+                    SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos(),
+                    fix.getLatitude(), fix.getLongitude())) {
+                unavailable(provider, "stale or invalid position");
+                return;
+            }
+            outcomes.put(provider, "received position");
+            diagnostics.put("source", provider);
             finish();
+            Log.i(LOCATION_TAG, "Location success " + diagnostics);
             JSObject result = new JSObject();
             result.put("latitude", fix.getLatitude());
             result.put("longitude", fix.getLongitude());
+            result.put("diagnostics", diagnostics);
             call.resolve(result);
         }
 
         private void unavailable(String provider, String reason) {
             if (done) return;
-            Log.i(TAG, provider + ": " + reason);
-            if (--outstanding == 0) fail("Android could not get a recent position. Check Location Accuracy or choose your city below.");
+            outcomes.put(provider, reason);
+            if (--outstanding == 0) {
+                fail("Android could not get a recent position. Check Location Accuracy or choose your city below.",
+                    "LOCATION_NO_FIX");
+            }
         }
 
-        private void fail(String message) {
+        private void fail(String message, String code) {
             if (done) return;
             finish();
-            Log.i(TAG, "Approximate request failed: " + message);
-            call.reject(message);
+            Log.i(LOCATION_TAG, code + " " + diagnostics);
+            call.reject(message, code, diagnostics);
         }
 
         private void finish() {
+            if (done) return;
             done = true;
+            if (activeLocation == this) activeLocation = null;
             handler.removeCallbacks(timeout);
             playServicesToken.cancel();
             for (CancellationSignal signal : signals) signal.cancel();
+            diagnostics.put("elapsedMs", SystemClock.elapsedRealtime() - startedAt);
         }
     }
 

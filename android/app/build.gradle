@@ -31,6 +31,13 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (System.getenv("NIDAA_SIDE_BY_SIDE") == "true") {
+                applicationIdSuffix ".locationqa"
+                resValue "string", "app_name", "Nidaa Fajr Test"
+                resValue "string", "title_activity_main", "Nidaa Fajr Test"
+            }
+        }
         release {
             minifyEnabled true
             shrinkResources true

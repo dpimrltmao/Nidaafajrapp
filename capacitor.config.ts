@@ -4,6 +4,8 @@ const config: CapacitorConfig = {
   appId: 'com.nidaa.fajr',
   appName: 'Nidaa',
   webDir: 'dist',
+  // Native location diagnostics report outcomes only. Bridge payloads can contain coordinates.
+  loggingBehavior: 'none',
   server: {
     androidScheme: 'https',
   },

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, Navigation, X } from 'lucide-react';
 import type { CityLocation } from '../types/fajr';
 import { coordinateLocation, searchCities, shardsFor } from '../data/cities';
-import { FajrCall, isNativeAndroid } from '../utils/nativeFajrBridge';
+import { FajrCall, isNativeAndroid, type LocationDiagnostics } from '../utils/nativeFajrBridge';
 
 interface Props {
   currentCity: CityLocation | null;
@@ -18,6 +18,7 @@ export function CityPickerModal({ currentCity, onClose, onSelectCity }: Props) {
   const [shard, setShard] = useState({ key: '', data: '', failed: false });
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
+  const [diagnostics, setDiagnostics] = useState<LocationDiagnostics | null>(null);
   const [mode, setMode] = useState<'search' | 'gps' | 'manual'>('search');
   const [lat, setLat] = useState('');
   const [lon, setLon] = useState('');
@@ -48,23 +49,29 @@ export function CityPickerModal({ currentCity, onClose, onSelectCity }: Props) {
   async function locate() {
     const request = ++pending.current;
     setError('');
+    setDiagnostics(null);
     setLocating(true);
     try {
-      const { latitude, longitude } = isNativeAndroid()
+      const fix = isNativeAndroid()
         ? await FajrCall.getApproximateLocation()
         : await new Promise<GeolocationCoordinates>((resolve, reject) => {
             if (!navigator.geolocation) return reject(Error('Location is unavailable.'));
             navigator.geolocation.getCurrentPosition(p => resolve(p.coords), reject, { timeout: 15000, maximumAge: 60000 });
           });
       if (request !== pending.current) return;
-      setLat(String(latitude));
-      setLon(String(longitude));
+      setLat(String(fix.latitude));
+      setLon(String(fix.longitude));
+      if ('diagnostics' in fix) setDiagnostics(fix.diagnostics ?? null);
       setZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
       setMode('gps');
     } catch (e) {
       if (request !== pending.current) return;
       const message = e && typeof e === 'object' && 'message' in e ? String(e.message) : 'Location unavailable.';
       setError(message + ' Retry or choose a location manually.');
+      if (e && typeof e === 'object' && 'data' in e && e.data &&
+          typeof e.data === 'object' && 'providers' in e.data) {
+        setDiagnostics(e.data as LocationDiagnostics);
+      }
     } finally {
       if (request === pending.current) setLocating(false);
     }
@@ -81,6 +88,17 @@ export function CityPickerModal({ currentCity, onClose, onSelectCity }: Props) {
           </div>
           <button onClick={onClose} aria-label="Close city picker" className="p-3"><X size={20}/></button>
         </div>
+        {diagnostics && <details className="rounded-xl border border-white/10 px-3 py-2 text-xs text-[#CBD3E1]">
+          <summary className="cursor-pointer py-1 text-sm">Location check details</summary>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-1 pt-2">
+            <dt>Permission</dt><dd>{diagnostics.permission}</dd>
+            {diagnostics.location && <><dt>Android location</dt><dd>{diagnostics.location}</dd></>}
+            {Object.entries(diagnostics.providers).map(([provider, outcome]) =>
+              <div key={provider} className="contents"><dt>{provider}</dt><dd>{outcome}</dd></div>)}
+            {diagnostics.source && <><dt>Used</dt><dd>{diagnostics.source}</dd></>}
+            <dt>Elapsed</dt><dd>{(diagnostics.elapsedMs / 1000).toFixed(1)} s</dd>
+          </dl>
+        </details>}
         {mode === 'search' ? <>
           <button onClick={locate} disabled={locating} className={accent}>
             <Navigation size={16}/>{locating ? 'Finding your location…' : error ? 'Retry approximate location' : 'Use approximate location'}
