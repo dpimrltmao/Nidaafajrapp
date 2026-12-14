@@ -145,7 +145,7 @@ export function migrateCity(city: CityLocation | null): CityLocation | null {
     city.timeZone === 'America/New_York' && !city.isGps;
   const confirmed = city.confirmed === true || (city.confirmed === undefined && !legacyDefault);
   if (city.isGps) {
-    const coordinates = coordinateLocation(String(city.latitude), String(city.longitude), city.timeZone, true);
+    const coordinates = coordinateLocation(String(city.latitude), String(city.longitude), city.timeZone, true, city.nearby);
     return coordinates && { ...coordinates, confirmed };
   }
   return { ...city, confirmed };

@@ -1,6 +1,6 @@
 # Offline places
 
-[GeoNames](https://www.geonames.org/) city and administrative data are redistributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app uses a filtered and reformatted copy with population ordering, regional labels and initial-letter files. Search reads bundled assets on Android. Coordinates and search text need no third-party lookup.
+[GeoNames](https://www.geonames.org/) city and administrative data are redistributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app uses a filtered and reformatted copy with population ordering, regional labels and initial-letter files. Android search reads bundled assets. Automatic location asks the Android location providers and Google Play services to get an approximate fix. The nearby place name comes from the bundled directory and is a display label only. Nidaa uses the returned coordinates and the confirmed time zone for prayer times. Where the directory has no place within 30 km, the picker shows “Current area”.
 
 The snapshot has 172,403 distinct IDs. Rebuild from the [GeoNames export](https://download.geonames.org/export/dump/) with `python3 scripts/build-places.py cities1000.zip countryInfo.txt admin1CodesASCII.txt`. Exports change regularly. The release inputs have these SHA-256 digests.
 

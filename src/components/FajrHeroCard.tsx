@@ -73,7 +73,7 @@ export function FajrHeroCard({
             <p className="text-sm font-medium text-[#E2A856]">
               {nextCall.isTomorrow ? 'Tomorrow morning' : 'This dawn'}
               <span aria-hidden="true" className="mx-2 text-white/35">·</span>
-              <span>{city.name}, {city.country}</span>
+              <span>{[city.name, city.country].filter(Boolean).join(', ')}</span>
             </p>
             <h1
               id="hero-fajr-heading"

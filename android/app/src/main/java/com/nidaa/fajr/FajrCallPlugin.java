@@ -196,6 +196,30 @@ public class FajrCallPlugin extends Plugin {
     private LocationRequest activeLocation;
 
     @PluginMethod
+    public void lookupNearbyPlace(PluginCall call) {
+        double latitude = call.getData().optDouble("latitude", Double.NaN);
+        double longitude = call.getData().optDouble("longitude", Double.NaN);
+        if (!PrayerLocation.valid(latitude, longitude, "UTC")) {
+            call.resolve(new JSObject());
+            return;
+        }
+        var assets = getContext().getAssets();
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            var result = new JSObject();
+            try {
+                var place = NearbyPlace.find(assets, latitude, longitude);
+                if (place != null) {
+                    result.put("name", place.name());
+                    result.put("country", place.country());
+                }
+            } catch (java.io.IOException unreadable) {
+                Log.w(LOCATION_TAG, "Offline place labels unavailable");
+            }
+            call.resolve(result);
+        });
+    }
+
+    @PluginMethod
     public void getApproximateLocation(PluginCall call) {
         bridge.executeOnMainThread(() -> {
             PermissionState state = getPermissionState("approximateLocation");

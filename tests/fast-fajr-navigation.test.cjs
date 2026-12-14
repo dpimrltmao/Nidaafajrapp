@@ -32,7 +32,8 @@ test('Fast Fajr survives tab switches and Back; both quiz paths keep tests out o
     await page.waitForFunction(() => Array.from(document.images).some(img =>
       img.src.includes('fajr_horizon_banner') && img.complete && img.naturalWidth > 0));
     await page.getByRole('button', { name: 'Choose location' }).click();
-    await page.getByRole('button', { name: /London · United Kingdom/ }).click();
+    await page.getByRole('searchbox').fill('London, UK');
+    await page.getByRole('button', { name: /London · .*United Kingdom/ }).first().click();
     await page.getByRole('heading', { name: /today's prayer times/i }).waitFor();
     await page.waitForFunction(() => Array.from(document.images).some(img =>
       img.src.includes('fajr_horizon_banner') && img.complete && img.naturalWidth > 0));
@@ -147,17 +148,17 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
   try {
     if (!server.httpServer.listening) await once(server.httpServer, 'listening');
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/London' });
     await page.addInitScript(() => {
       window.locationLookupDenied = true;
-      const methods = ['testNow', 'scheduleTest', 'disableDaily', 'configureDaily', 'getLockScreenStatus', 'getApproximateLocation'];
+      const methods = ['testNow', 'scheduleTest', 'disableDaily', 'configureDaily', 'getLockScreenStatus', 'getApproximateLocation', 'lookupNearbyPlace'];
       window.androidBridge = {};
       window.Capacitor = {
         PluginHeaders: [{ name: 'FajrCall', methods: methods.map(name => ({ name, rtype: 'promise' })) }],
         nativePromise: async (_, name, options) => {
           if (name === 'getApproximateLocation') {
             if (window.locationLookupDenied) throw Object.assign(new Error('Permission denied'), {
-              data: {androidApi: 37, permission: 'approximate denied', providers: {}, elapsedMs: 6},
+              code: 'LOCATION_PERMISSION', data: {androidApi: 37, permission: 'approximate denied', providers: {}, elapsedMs: 6},
             });
             return { latitude: 52.180217, longitude: -1.574812,
               diagnostics: { androidApi: 37, permission: 'approximate granted', location: 'on',
@@ -165,6 +166,7 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
                 lastKnown: window.useLastKnownPosition === true, ageMinutes: window.useLastKnownPosition ? 18 : 0 },
             };
           }
+          if (name === 'lookupNearbyPlace') return {name: 'Warwick', country: 'United Kingdom'};
           if (name === 'configureDaily') window.fajrSchedule = options;
           if (name === 'scheduleTest' || name === 'testNow') window.preview = options;
           return {
@@ -179,34 +181,36 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     await page.getByTestId('topbar-armed-status').click();
     assert.equal(await page.evaluate(() => window.fajrSchedule), undefined);
     const dialog = page.getByRole('dialog', { name: 'Select Prayer Location' });
-    await dialog.getByRole('button', { name: 'Use approximate location' }).click();
-    await dialog.getByText(/Permission denied/).waitFor();
-    await dialog.getByText('Location check details').click();
-    await dialog.getByText('approximate denied').waitFor();
+    await dialog.getByRole('button', { name: 'Use my location' }).click();
+    await dialog.getByText(/allow location in your app settings/i).waitFor();
     await page.evaluate(() => { window.locationLookupDenied = false; });
-    await dialog.getByRole('button', { name: 'Retry approximate location' }).click();
-    await dialog.getByRole('button', { name: 'Confirm location' }).waitFor();
-    await dialog.getByText('Location check details').click();
-    await dialog.getByText('received position').waitFor();
-    await dialog.getByRole('button', { name: 'Back to search' }).click();
-    await dialog.getByRole('button', { name: /Cairo · Egypt/i }).click();
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+    await dialog.getByRole('heading', { name: 'Near Warwick' }).waitFor();
+    await dialog.getByRole('button', { name: 'Use this location' }).waitFor();
+    assert.equal(await dialog.getByLabel(/latitude|longitude/i).count(), 0);
+    assert.equal(await dialog.getByText(/location check details/i).count(), 0);
+    await dialog.getByRole('button', { name: 'Choose a city instead' }).click();
+    await dialog.getByRole('searchbox').fill('Cairo');
+    await dialog.getByRole('button', { name: /Cairo · .*Egypt/i }).first().click();
     await page.getByTestId('hero-armed-switch').click();
-    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.latitude === 30.0444);
+    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.timeZone === 'Africa/Cairo');
 
+    const priorLatitude = await page.evaluate(() => window.fajrSchedule.latitude);
     await page.evaluate(() => { window.useLastKnownPosition = true; });
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('searchbox').fill('Nidaa unlisted village 987654');
     await dialog.getByText(/No matching city/).waitFor();
     await page.context().setOffline(true);
-    await dialog.getByRole('button', { name: 'Use approximate location' }).click();
-    await dialog.getByText(/last known position from about 18 minutes ago/i).waitFor();
-    await dialog.getByLabel('IANA time zone').fill('Europe/London');
-    assert.equal(await page.evaluate(() => window.fajrSchedule.latitude), 30.0444);
-    await dialog.getByText('Confirm location').click();
+    await dialog.getByRole('button', { name: 'Use my location' }).click();
+    await dialog.getByText(/last known location from about 18 minutes ago/i).waitFor();
+    assert.equal(await page.evaluate(() => window.fajrSchedule.latitude), priorLatitude);
+    await dialog.getByRole('heading', {name:'Near Warwick'}).waitFor();
+    await dialog.getByRole('button', {name:'Use this location'}).click();
     await page.waitForFunction(() => window.fajrSchedule?.locationConfirmed && window.fajrSchedule.enabled
       && window.fajrSchedule.latitude === 52.180217 && window.fajrSchedule.longitude === -1.574812);
     await dialog.waitFor({ state: 'hidden' });
-    await page.getByText(/Approximate location, 52.1802, -1.5748/).waitFor();
+    await page.getByText('Near Warwick, United Kingdom').waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.nidaa_city_v1).nearby.name), 'Warwick');
     await page.context().setOffline(false);
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('searchbox').fill('Eindhoven, Netherlands');
@@ -299,15 +303,15 @@ test('upgrade keeps the ambiguous New York entry paused and validates manual off
     await page.reload();
     await page.getByRole('button', {name:'Change City'}).click();
     await page.context().setOffline(true);
-    await page.getByText(/Enter coordinates and/).click();
+    await page.getByRole('button', {name:'Enter location manually'}).click();
     await page.getByLabel(/Latitude/).fill('91');
     await page.getByLabel(/Longitude/).fill('5.412');
     const confirm = page.getByRole('button', {name:'Confirm location'});
     assert.ok(await confirm.isDisabled());
     await page.getByLabel(/Latitude/).fill('51.594');
-    await page.getByLabel(/IANA time zone/).fill('No/SuchCity');
+    await page.getByLabel(/^Time zone$/).fill('No/SuchCity');
     assert.ok(await confirm.isDisabled());
-    await page.getByLabel(/IANA time zone/).fill('Europe/Amsterdam');
+    await page.getByLabel(/^Time zone$/).fill('Europe/Amsterdam');
     await confirm.click();
     await page.waitForFunction(() => JSON.parse(localStorage.nidaa_city_v1).latitude === 51.594);
     const settings = await page.evaluate(() => JSON.parse(localStorage.nidaa_settings_v1));

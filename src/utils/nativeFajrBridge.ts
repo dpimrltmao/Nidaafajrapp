@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { CalculationMethodId, MuezzinId } from '../types/fajr';
+import type { CalculationMethodId, MuezzinId, NearbyPlace } from '../types/fajr';
 
 export interface LockScreenStatus {
   alarmLevel: number;
@@ -41,6 +41,7 @@ export interface LocationDiagnostics {
 }
 
 interface FajrCallPlugin {
+  lookupNearbyPlace(options: { latitude: number; longitude: number }): Promise<Partial<NearbyPlace>>;
   getApproximateLocation(): Promise<{ latitude: number; longitude: number; diagnostics?: LocationDiagnostics }>;
   openSoundSettings(): Promise<void>;
   disableDaily(options: {maximum: boolean; recitation: boolean}): Promise<LockScreenStatus>;

@@ -609,7 +609,7 @@ export default function App() {
                   <h1 className="font-display text-2xl">Choose your prayer location</h1>
                   <p className="text-sm text-[#CBD3E1]">Confirm a city or coordinates to see prayer times. Daily calls are off until you enable them.</p>
                   {savedCity && <button className="block min-h-11 text-[#E2A856]" onClick={() => handleSelectCity({ ...savedCity, confirmed: true })}>
-                    Confirm saved location · {savedCity.name}, {savedCity.country}
+                    Confirm saved location · {[savedCity.name, savedCity.country].filter(Boolean).join(', ')}
                   </button>}
                   <button className="min-h-11 rounded-xl px-5 bg-[#E2A856] text-[#0B0F17] font-semibold" onClick={() => setCityModalOpen(true)}>Choose location</button>
                 </div>

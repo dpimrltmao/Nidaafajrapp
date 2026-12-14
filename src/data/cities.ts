@@ -1,4 +1,4 @@
-import type { CityLocation } from '../types/fajr';
+import type { CityLocation, NearbyPlace } from '../types/fajr';
 
 export const GLOBAL_CITIES: CityLocation[] = [
   { id: 'makkah', name: 'Makkah', country: 'Saudi Arabia', latitude: 21.4225, longitude: 39.8262, timeZone: 'Asia/Riyadh' },
@@ -50,14 +50,16 @@ export function validLocation(lat: number, lon: number, zone: string): boolean {
   } catch { return false; }
 }
 
-export function coordinateLocation(lat: string, lon: string, zone: string, gps = false): CityLocation | null {
+export function coordinateLocation(lat: string, lon: string, zone: string, gps = false, label?: NearbyPlace): CityLocation | null {
   const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
   if (![lat, lon].every(s => decimal.test(s.trim())) || !validLocation(+lat, +lon, zone.trim())) return null;
+  const nearby = gps && typeof label?.name === 'string' && typeof label.country === 'string' ? label : undefined;
   return {
     id: [gps ? 'gps' : 'manual', +lat, +lon, zone.trim()].join(':'),
     latitude: +lat, longitude: +lon, timeZone: zone.trim(), isGps: gps,
-    name: gps ? 'Approximate location' : 'My coordinates',
-    country: [(+lat).toFixed(4), (+lon).toFixed(4)].join(', '),
+    name: nearby ? 'Near ' + nearby.name : gps ? 'Current area' : 'My location',
+    country: nearby?.country ?? '',
+    nearby,
   };
 }
 
