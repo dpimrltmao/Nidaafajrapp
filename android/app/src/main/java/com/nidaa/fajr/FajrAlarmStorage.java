@@ -51,17 +51,41 @@ final class FajrAlarmStorage {
             .getSharedPreferences("nidaa_wake_v2", Context.MODE_PRIVATE);
     }
 
+    static synchronized void disableDaily(Context ctx) {
+        prefs(ctx).edit().putBoolean("enabled", false).putBoolean("locationConfirmed", false).commit();
+        cancelLegacy(ctx);
+        cancel(ctx, DAILY);
+        cancel(ctx, CALLBACK);
+    }
+
+    private static boolean confirmed(SharedPreferences p) {
+        try {
+            double lat = Double.parseDouble(p.getString("lat", "NaN"));
+            double lon = Double.parseDouble(p.getString("lon", "NaN"));
+            String zone = p.getString("zone", "");
+            return PrayerLocation.valid(lat, lon, zone)
+                && p.getBoolean("locationConfirmed", PrayerLocation.legacyConfirmed(lat, lon, zone));
+        } catch (NumberFormatException | ClassCastException e) {
+            return false;
+        }
+    }
+
     static synchronized boolean configure(Context ctx, boolean enabled, double latitude, double longitude,
                                           String zone, String method, int offset, Voice voice, boolean callback) {
         SharedPreferences p = prefs(ctx);
-        boolean saved = p.edit().putBoolean("enabled", enabled)
+        if (!PrayerLocation.valid(latitude, longitude, zone)) return false;
+        boolean changed = !Double.toString(latitude).equals(p.getString("lat", ""))
+            || !Double.toString(longitude).equals(p.getString("lon", "")) || !zone.equals(p.getString("zone", ""))
+            || !method.equals(p.getString("method", "")) || offset != p.getInt("offset", 0);
+        boolean saved = p.edit().putBoolean("enabled", enabled).putBoolean("locationConfirmed", true)
             .putString("lat", Double.toString(latitude)).putString("lon", Double.toString(longitude))
             .putString("zone", zone).putString("method", method).putInt("offset", offset)
             .putString("name", voice.name()).putString("subtitle", voice.subtitle()).putString("muezzin", voice.muezzin())
             .putBoolean("callback", callback).commit();
         if (!saved) return false;
         cancelLegacy(ctx);
-        if (!enabled || !callback) cancel(ctx, CALLBACK);
+        if (changed) cancel(ctx, DAILY);
+        if (changed || !enabled || !callback) cancel(ctx, CALLBACK);
         reconcile(ctx, false);
         return true;
     }
@@ -83,6 +107,10 @@ final class FajrAlarmStorage {
             for (String slot : SLOTS) cancel(ctx, slot);
             return;
         }
+        if (!confirmed(p)) {
+            cancel(ctx, CALLBACK);
+            cancel(ctx, DAILY);
+        }
         if (restore) {
             cancel(ctx, LEGACY_SNOOZE);
             cancel(ctx, LEGACY_TEST_SNOOZE);
@@ -93,7 +121,7 @@ final class FajrAlarmStorage {
                 else if (!register(ctx, saved)) cancel(ctx, slot);
             }
         }
-        if (!p.getBoolean("enabled", false)) {
+        if (!confirmed(p) || !p.getBoolean("enabled", false)) {
             cancel(ctx, DAILY);
             return;
         }
@@ -126,6 +154,7 @@ final class FajrAlarmStorage {
 
     static synchronized boolean schedule(Context ctx, String slot, long at, String date,
                                          Voice voice, boolean callback) {
+        if (!TEST.equals(slot) && (!confirmed(prefs(ctx)) || !prefs(ctx).getBoolean("enabled", false))) return false;
         if (at <= System.currentTimeMillis() || !exactAllowed(ctx)) return false;
         return register(ctx, new Alarm(UUID.randomUUID().toString(), slot, at, date, voice, callback));
     }
@@ -175,6 +204,7 @@ final class FajrAlarmStorage {
     static synchronized Alarm claim(Context ctx, String slot, String id) {
         if (id == null || !(DAILY.equals(slot) || CALLBACK.equals(slot) || TEST.equals(slot))) return null;
         SharedPreferences p = prefs(ctx);
+        if (!TEST.equals(slot) && (!confirmed(p) || !p.getBoolean("enabled", false))) return null;
         Alarm alarm = read(p, slot);
         long now = System.currentTimeMillis();
         if (alarm == null || !alarm.id().equals(id) || alarm.at() > now) return null;

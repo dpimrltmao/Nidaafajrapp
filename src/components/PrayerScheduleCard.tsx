@@ -64,6 +64,10 @@ export function PrayerScheduleCard({
           </div>
         </div>
 
+        {todayTimes.estimate && <p className="mt-3 text-xs text-[#FDE68A]">
+          {todayTimes.estimate === 'polar' ? 'Polar conditions. Times use estimated sunrise or sunset.' :
+            'Fajr angle not reached. Estimated using one seventh of the night.'} Check your local timetable.
+        </p>}
         <ul className="divide-y divide-white/8 mt-2">
           {rows.map((row) => {
             const isFajr = row.name === 'Fajr';

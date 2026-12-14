@@ -22,8 +22,10 @@ interface Voice {
 
 interface FajrCallPlugin {
   getApproximateLocation(): Promise<{ latitude: number; longitude: number }>;
+  disableDaily(): Promise<LockScreenStatus>;
   configureDaily(options: Voice & {
     enabled: boolean;
+    locationConfirmed: true;
     latitude: number;
     longitude: number;
     timeZone: string;

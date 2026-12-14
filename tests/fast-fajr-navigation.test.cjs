@@ -28,6 +28,9 @@ test('Fast Fajr survives tab switches and Back; both quiz paths keep tests out o
     const nav = page.getByRole('navigation', { name: 'App screens' });
     const callTab = nav.getByRole('link', { name: 'Call', exact: true });
     const streakTab = nav.getByRole('link', { name: 'Streak' });
+    await page.getByRole('heading', { name: /choose your prayer location/i }).waitFor();
+    await page.getByRole('button', { name: 'Choose location' }).click();
+    await page.getByRole('button', { name: /London · United Kingdom/ }).click();
     await page.getByRole('heading', { name: /today's prayer times/i }).waitFor();
     await streakTab.click();
     await page.getByRole('heading', { name: '7-Day Fajr Call Consistency' }).waitFor();
@@ -137,7 +140,7 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.addInitScript(() => {
       window.locationLookupDenied = true;
-      const methods = ['configureDaily', 'getLockScreenStatus', 'getApproximateLocation'];
+      const methods = ['disableDaily', 'configureDaily', 'getLockScreenStatus', 'getApproximateLocation'];
       window.androidBridge = {};
       window.Capacitor = {
         PluginHeaders: [{ name: 'FajrCall', methods: methods.map(name => ({ name, rtype: 'promise' })) }],
@@ -156,19 +159,35 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     });
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`);
     await page.getByTestId('topbar-armed-status').click();
-    await page.getByRole('button', { name: 'Change City' }).click();
+    assert.equal(await page.evaluate(() => window.fajrSchedule), undefined);
     const dialog = page.getByRole('dialog', { name: 'Select Prayer Location' });
     await dialog.getByRole('button', { name: 'Use approximate location' }).click();
-    await dialog.getByRole('alert').getByText('Could not get your location. Select your city below.').waitFor();
-    await dialog.getByRole('button', { name: /Cairo,? Egypt/i }).click();
+    await dialog.getByText(/Permission denied/).waitFor();
+    await dialog.getByRole('button', { name: /Cairo · Egypt/i }).click();
+    await page.getByTestId('hero-armed-switch').click();
     await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.latitude === 30.0444);
 
     await page.evaluate(() => { window.locationLookupDenied = false; });
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('button', { name: 'Use approximate location' }).click();
-    await page.waitForFunction(() => window.fajrSchedule?.enabled
+    await dialog.getByLabel('IANA time zone').fill('Europe/London');
+    assert.equal(await page.evaluate(() => window.fajrSchedule.latitude), 30.0444);
+    await dialog.getByText('Confirm location').click();
+    await page.waitForFunction(() => window.fajrSchedule?.locationConfirmed && window.fajrSchedule.enabled
       && window.fajrSchedule.latitude === 51.51 && window.fajrSchedule.longitude === -0.13);
     await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Change City' }).click();
+    await dialog.getByRole('searchbox').fill('Eindhoven, Netherlands');
+    await dialog.getByRole('button', {name:/Eindhoven · North Brabant/}).click();
+    await page.waitForFunction(() => window.fajrSchedule.latitude === 51.44083 && window.fajrSchedule.timeZone === 'Europe/Amsterdam');
+    await page.locator('#calc-method-select').selectOption('MWL');
+    await page.waitForFunction(() => window.fajrSchedule.method === 'MWL');
+    await page.reload();
+    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.method === 'MWL' && window.fajrSchedule.longitude === 5.47778);
+    await page.getByRole('button', { name: 'Change City' }).click();
+    await dialog.getByRole('searchbox').fill('Leicester, UK');
+    await dialog.getByRole('button', {name:/Leicester · England/}).click();
+    await page.waitForFunction(() => window.fajrSchedule.method === 'MWL' && window.fajrSchedule.timeZone === 'Europe/London' && window.fajrSchedule.latitude === 52.6386);
   } finally {
     await browser?.close();
     await server.close();

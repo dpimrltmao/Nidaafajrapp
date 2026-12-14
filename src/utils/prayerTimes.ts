@@ -226,29 +226,10 @@ function computeAsrHourAngleHours(
   return ha ?? 4;
 }
 
-/**
- * Converts a local calendar date (year, month, day) + fractional local hours in `timeZone`
- * into an exact JavaScript `Date` instant.
- */
-function localHoursToDate(
-  year: number,
-  month: number,
-  day: number,
-  localHours: number,
-  timeZone: string
-): Date {
-  const totalSeconds = Math.round(localHours * 3600);
-  const approxNoonUtc = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
-  const tzOffset = getTimeZoneOffsetHours(approxNoonUtc, timeZone);
-  const utcMs = Date.UTC(year, month - 1, day, 0, 0, 0) + (totalSeconds - tzOffset * 3600) * 1000;
-  // Second pass handles DST transition mornings accurately
-  const refinedOffset = getTimeZoneOffsetHours(new Date(utcMs), timeZone);
-  if (Math.abs(refinedOffset - tzOffset) > 0.01) {
-    return new Date(
-      Date.UTC(year, month - 1, day, 0, 0, 0) + (totalSeconds - refinedOffset * 3600) * 1000
-    );
-  }
-  return new Date(utcMs);
+// The solar calculation already includes the noon offset. Undo that same offset
+// once. Applying the event's offset here would shift pre-transition events by an hour.
+function solarInstant(year: number, month: number, day: number, hours: number, offset: number) {
+  return new Date(Date.UTC(year, month - 1, day) + Math.round((hours - offset) * 3600) * 1000);
 }
 
 export function calculatePrayerTimesForDate(
@@ -267,8 +248,10 @@ export function calculatePrayerTimesForDate(
 
   const solarNoonH = computeSolarNoonHours(jdMidnight + 0.5, location.longitude, tzOffset);
   const dhuhrH = solarNoonH + (method.adjustments?.dhuhr ?? 1) / 60;
-  const sunriseHa = computeHourAngleHours(jdMidnight + 0.25, location.latitude, 0.833) ?? 6;
-  const sunsetHa = computeHourAngleHours(jdMidnight + 0.75, location.latitude, 0.833) ?? 6;
+  const sunriseAngle = computeHourAngleHours(jdMidnight + 0.25, location.latitude, 0.833);
+  const sunriseHa = sunriseAngle ?? 6;
+  const sunsetAngle = computeHourAngleHours(jdMidnight + 0.75, location.latitude, 0.833);
+  const sunsetHa = sunsetAngle ?? 6;
 
   const sunriseH = solarNoonH - sunriseHa + (method.adjustments?.sunrise ?? 0) / 60;
   const maghribH = solarNoonH + sunsetHa + (method.adjustments?.maghrib ?? 0) / 60;
@@ -300,12 +283,13 @@ export function calculatePrayerTimesForDate(
 
   return {
     dateKey,
-    fajr: localHoursToDate(year, month, day, fajrH, location.timeZone),
-    sunrise: localHoursToDate(year, month, day, sunriseH, location.timeZone),
-    dhuhr: localHoursToDate(year, month, day, dhuhrH, location.timeZone),
-    asr: localHoursToDate(year, month, day, asrH, location.timeZone),
-    maghrib: localHoursToDate(year, month, day, maghribH, location.timeZone),
-    isha: localHoursToDate(year, month, day, ishaH, location.timeZone),
+    estimate: sunriseAngle === null || sunsetAngle === null ? 'polar' : fajrHa === null ? 'seventh' : undefined,
+    fajr: solarInstant(year, month, day, fajrH, tzOffset),
+    sunrise: solarInstant(year, month, day, sunriseH, tzOffset),
+    dhuhr: solarInstant(year, month, day, dhuhrH, tzOffset),
+    asr: solarInstant(year, month, day, asrH, tzOffset),
+    maghrib: solarInstant(year, month, day, maghribH, tzOffset),
+    isha: solarInstant(year, month, day, ishaH, tzOffset),
   };
 }
 
@@ -351,31 +335,19 @@ export function getNextFajrCallInfo(
   asrMethod: AsrMethod,
   offsetMinutes: number
 ): NextFajrCallInfo {
-  const todayTimes = calculatePrayerTimesForDate(now, location, methodId, asrMethod);
-  const todayCallTime = new Date(todayTimes.fajr.getTime() + offsetMinutes * 60_000);
-
-  if (todayCallTime.getTime() > now.getTime()) {
-    const remainingMs = todayCallTime.getTime() - now.getTime();
-    return {
-      callTime: todayCallTime,
-      fajrTime: todayTimes.fajr,
-      isTomorrow: false,
-      remainingMs,
-      countdownFormatted: formatCountdown(remainingMs),
-    };
+  const local = getLocalDateParts(now, location.timeZone);
+  let next: NextFajrCallInfo | undefined;
+  // Like FajrTime.next, allow a lead time to cross midnight and advance by civil days.
+  for (let delta = -1; delta <= 2; delta++) {
+    const noon = Date.UTC(local.year, local.month - 1, local.day + delta, 12);
+    const probe = new Date(noon - getTimeZoneOffsetHours(new Date(noon), location.timeZone) * 3600000);
+    const times = calculatePrayerTimesForDate(probe, location, methodId, asrMethod);
+    const callTime = new Date(times.fajr.getTime() + offsetMinutes * 60000);
+    const remainingMs = callTime.getTime() - now.getTime();
+    if (remainingMs <= 0 || (next && remainingMs >= next.remainingMs)) continue;
+    next = { callTime, fajrTime: times.fajr, isTomorrow: times.dateKey > local.dateKey,
+      remainingMs, countdownFormatted: formatCountdown(remainingMs) };
   }
-
-  // Roll over to tomorrow
-  const tomorrowProbe = new Date(now.getTime() + 24 * 3600_000);
-  const tomorrowTimes = calculatePrayerTimesForDate(tomorrowProbe, location, methodId, asrMethod);
-  const tomorrowCallTime = new Date(tomorrowTimes.fajr.getTime() + offsetMinutes * 60_000);
-  const remainingMs = Math.max(0, tomorrowCallTime.getTime() - now.getTime());
-
-  return {
-    callTime: tomorrowCallTime,
-    fajrTime: tomorrowTimes.fajr,
-    isTomorrow: true,
-    remainingMs,
-    countdownFormatted: formatCountdown(remainingMs),
-  };
+  if (!next) throw new Error('Unable to calculate the next Fajr.');
+  return next;
 }

@@ -18,8 +18,8 @@ interface IncomingCallOverlayProps {
   phase: CallPhase;
   settings: CallSettings;
   activeRingBehavior?: RingBehavior;
-  city: CityLocation;
-  fajrTime: Date;
+  city: CityLocation | null;
+  fajrTime?: Date;
   now: Date;
   activePhraseIndex: number;
   callSeconds: number;
@@ -76,8 +76,8 @@ export function IncomingCallOverlay({
   const currentPhrase = FAJR_ADHAN_PHRASES[activePhraseIndex] ?? FAJR_ADHAN_PHRASES[0];
   const mins = String(Math.floor(callSeconds / 60)).padStart(2, '0');
   const secs = String(callSeconds % 60).padStart(2, '0');
-  const formattedLocalNow = formatPrayerTime(now, city.timeZone, settings.use24Hour);
-  const formattedFajr = formatPrayerTime(fajrTime, city.timeZone, settings.use24Hour);
+  const formattedLocalNow = formatPrayerTime(now, city?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, settings.use24Hour);
+  const formattedFajr = city && fajrTime && formatPrayerTime(fajrTime, city.timeZone, settings.use24Hour);
 
   const handleSlideChange = (val: number) => {
     setSlideValue(val);
@@ -105,7 +105,7 @@ export function IncomingCallOverlay({
       <div className="relative z-10 mx-auto w-full max-w-md flex items-center justify-between text-xs text-[#9BA5B7]">
         <span className="font-mono tabular-nums">{formattedLocalNow}</span>
         <span>
-          {city.name} · Fajr {formattedFajr}
+          {city ? city.name + ' · Fajr ' + formattedFajr : 'Test call'}
         </span>
       </div>
 

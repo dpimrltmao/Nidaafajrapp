@@ -20,6 +20,8 @@ export interface CityLocation {
   longitude: number;
   timeZone: string;
   isGps?: boolean;
+  region?: string;
+  confirmed?: boolean;
 }
 
 export interface CallSettings {
@@ -38,6 +40,7 @@ export interface CallSettings {
 export type PrayerName = 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha';
 
 export interface DailyPrayerTimes {
+  estimate?: 'polar' | 'seventh';
   dateKey: string; // YYYY-MM-DD in location's timezone
   fajr: Date;
   sunrise: Date;

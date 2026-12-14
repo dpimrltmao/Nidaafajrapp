@@ -28,9 +28,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Locale;
-import java.util.TimeZone;
+import android.os.SystemClock;
 import java.util.UUID;
 
 @CapacitorPlugin(name = "FajrCall", permissions = {
@@ -45,15 +45,21 @@ public class FajrCallPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void disableDaily(PluginCall call) {
+        FajrAlarmStorage.disableDaily(getContext());
+        call.resolve(status());
+    }
+
+    @PluginMethod
     public void configureDaily(PluginCall call) {
         Double latitude = call.getDouble("latitude");
         Double longitude = call.getDouble("longitude");
         String zone = call.getString("timeZone", "");
         int offset = call.getInt("offsetMinutes", 0);
-        if (latitude == null || longitude == null || !Double.isFinite(latitude) || !Double.isFinite(longitude)
-                || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || offset < -30 || offset > 0
-                || !Arrays.asList(TimeZone.getAvailableIDs()).contains(zone)) {
-            call.reject("Invalid Fajr schedule settings");
+        if (!call.getBoolean("locationConfirmed", false) || latitude == null || longitude == null ||
+                !PrayerLocation.valid(latitude, longitude, zone) || offset < -30 || offset > 0) {
+            FajrAlarmStorage.disableDaily(getContext());
+            call.reject("Confirm valid coordinates and an Android time zone before scheduling.");
             return;
         }
         Context ctx = getContext();
@@ -160,7 +166,8 @@ public class FajrCallPlugin extends Plugin {
     @PluginMethod
     public void getApproximateLocation(PluginCall call) {
         bridge.executeOnMainThread(() -> {
-            if (getPermissionState("approximateLocation") == PermissionState.GRANTED) {
+            PermissionState state = getPermissionState("approximateLocation");
+            if (state == PermissionState.GRANTED || state == PermissionState.DENIED) {
                 afterLocationPermission(call);
             } else {
                 requestPermissionForAlias("approximateLocation", call, "afterLocationPermission");
@@ -171,46 +178,88 @@ public class FajrCallPlugin extends Plugin {
     @PermissionCallback
     private void afterLocationPermission(PluginCall call) {
         if (getPermissionState("approximateLocation") != PermissionState.GRANTED) {
-            call.reject("Location permission was not granted.");
+            call.reject("Location permission denied. Allow approximate location under Android app permissions.");
             return;
         }
-        Context context = getContext();
-        LocationManager manager = context.getSystemService(LocationManager.class);
-        if (manager == null || !LocationManagerCompat.isLocationEnabled(manager)) {
-            call.reject("Android location is turned off.");
-            return;
-        }
-        String provider = Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER)
-            ? LocationManager.FUSED_PROVIDER : LocationManager.NETWORK_PROVIDER;
-        if (!manager.isProviderEnabled(provider)) {
-            call.reject("Approximate location is unavailable on this device.");
-            return;
-        }
-        Handler handler = new Handler(Looper.getMainLooper());
-        CancellationSignal cancellation = new CancellationSignal();
-        Runnable timeout = () -> {
-            cancellation.cancel();
-            call.reject("The approximate location request timed out.");
-        };
-        handler.postDelayed(timeout, 8_000);
+        LocationManager manager = getContext().getSystemService(LocationManager.class);
         try {
-            LocationManagerCompat.getCurrentLocation(manager, provider, cancellation,
-                ContextCompat.getMainExecutor(context), location -> {
-                    handler.removeCallbacks(timeout);
-                    if (cancellation.isCanceled()) return;
-                    if (location == null) {
-                        call.reject("Approximate location is unavailable right now.");
-                        return;
-                    }
-                    JSObject result = new JSObject();
-                    result.put("latitude", location.getLatitude());
-                    result.put("longitude", location.getLongitude());
-                    call.resolve(result);
-                });
-        } catch (SecurityException | IllegalArgumentException exception) {
+            if (manager == null) {
+                call.reject("No Android location service is available.");
+            } else if (!LocationManagerCompat.isLocationEnabled(manager)) {
+                call.reject("Turn on Location in Android settings.");
+            } else {
+                new LocationRequest(call).start(manager);
+            }
+        } catch (SecurityException e) {
+            call.reject("Android restricted location access. Check app permissions.");
+        }
+    }
+
+    // One main-thread completion per request. A stalled fused provider must not block network fixes.
+    private final class LocationRequest {
+        private final PluginCall call;
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private final ArrayList<CancellationSignal> signals = new ArrayList<>();
+        private int outstanding;
+        private boolean done;
+        private final Runnable timeout = () -> fail("Location timed out. Check your connection and location settings.");
+
+        LocationRequest(PluginCall call) { this.call = call; }
+
+        void start(LocationManager manager) {
+            ArrayList<String> providers = new ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 31) providers.add(LocationManager.FUSED_PROVIDER);
+            providers.add(LocationManager.NETWORK_PROVIDER);
+            providers.removeIf(name -> {
+                try { return !manager.isProviderEnabled(name); }
+                catch (IllegalArgumentException | SecurityException unavailable) { return true; }
+            });
+            outstanding = providers.size();
+            if (outstanding == 0) {
+                fail("No approximate location provider is enabled.");
+                return;
+            }
+            handler.postDelayed(timeout, 15_000);
+            for (String provider : providers) {
+                if (done) break;
+                CancellationSignal signal = new CancellationSignal();
+                signals.add(signal);
+                try {
+                    LocationManagerCompat.getCurrentLocation(manager, provider, signal,
+                        ContextCompat.getMainExecutor(getContext()), fix -> {
+                            if (done) return;
+                            if (fix == null || !PrayerLocation.usableFix(
+                                    SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos(),
+                                    fix.getLatitude(), fix.getLongitude())) {
+                                unavailable();
+                                return;
+                            }
+                            finish();
+                            JSObject result = new JSObject();
+                            result.put("latitude", fix.getLatitude());
+                            result.put("longitude", fix.getLongitude());
+                            call.resolve(result);
+                        });
+                } catch (RuntimeException unavailable) {
+                    unavailable();
+                }
+            }
+        }
+
+        private void unavailable() {
+            if (--outstanding == 0) fail("No recent approximate location available.");
+        }
+
+        private void fail(String message) {
+            if (done) return;
+            finish();
+            call.reject(message);
+        }
+
+        private void finish() {
+            done = true;
             handler.removeCallbacks(timeout);
-            cancellation.cancel();
-            call.reject("Approximate location is unavailable right now.");
+            for (CancellationSignal signal : signals) signal.cancel();
         }
     }
 
