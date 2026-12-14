@@ -33,7 +33,7 @@ import {
 } from './utils/nativeFajrBridge';
 import { AlarmVolumePanel } from './components/AlarmVolumePanel';
 import { TopBar } from './components/TopBar';
-import { FajrHeroCard } from './components/FajrHeroCard';
+import { DawnBackdrop, FajrHeroCard } from './components/FajrHeroCard';
 import { PrayerScheduleCard } from './components/PrayerScheduleCard';
 import { CallSettingsPanel } from './components/CallSettingsPanel';
 import { StreakPanel } from './components/StreakPanel';
@@ -603,13 +603,16 @@ export default function App() {
         {activeTab === 'schedule' && (
           <>
             {!city || !todayTimes || !nextCall ? (
-              <section className="rounded-3xl border border-white/10 bg-[#121824] p-6 space-y-4">
-                <h1 className="font-display text-2xl">Choose your prayer location</h1>
-                <p className="text-sm text-[#CBD3E1]">Confirm a city or coordinates to see prayer times. Daily calls are off until you enable them.</p>
-                {savedCity && <button className="block min-h-11 text-[#E2A856]" onClick={() => handleSelectCity({ ...savedCity, confirmed: true })}>
-                  Confirm saved location · {savedCity.name}, {savedCity.country}
-                </button>}
-                <button className="min-h-11 rounded-xl px-5 bg-[#E2A856] text-[#0B0F17] font-semibold" onClick={() => setCityModalOpen(true)}>Choose location</button>
+              <section className="relative isolate flex min-h-[270px] flex-col justify-end overflow-hidden rounded-3xl border border-white/10 bg-[#121824]">
+                <DawnBackdrop />
+                <div className="relative space-y-4 p-6">
+                  <h1 className="font-display text-2xl">Choose your prayer location</h1>
+                  <p className="text-sm text-[#CBD3E1]">Confirm a city or coordinates to see prayer times. Daily calls are off until you enable them.</p>
+                  {savedCity && <button className="block min-h-11 text-[#E2A856]" onClick={() => handleSelectCity({ ...savedCity, confirmed: true })}>
+                    Confirm saved location · {savedCity.name}, {savedCity.country}
+                  </button>}
+                  <button className="min-h-11 rounded-xl px-5 bg-[#E2A856] text-[#0B0F17] font-semibold" onClick={() => setCityModalOpen(true)}>Choose location</button>
+                </div>
               </section>
             ) : <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
               <div className="lg:col-span-7">

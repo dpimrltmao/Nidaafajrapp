@@ -3,6 +3,7 @@ import { MapPin, PhoneCall, PhoneIncoming, BellOff, Clock } from 'lucide-react';
 import type { CallSettings, CityLocation, NextFajrCallInfo } from '../types/fajr';
 import { formatPrayerTime } from '../utils/prayerTimes';
 import { MUEZZIN_PROFILES } from '../utils/adhanAudio';
+import dawnArtwork from '../assets/images/fajr_horizon_banner_1796005222548.jpg';
 import type { LockScreenStatus } from '../utils/nativeFajrBridge';
 
 interface FajrHeroCardProps {
@@ -18,6 +19,20 @@ interface FajrHeroCardProps {
   onCancelCallback: () => void;
 }
 
+export function DawnBackdrop() {
+  return <>
+    <img
+      src={dawnArtwork}
+      alt=""
+      className="absolute inset-0 h-full w-full object-cover object-center opacity-85"
+    />
+    <div
+      aria-hidden="true"
+      className="absolute inset-0 bg-gradient-to-t from-[#121824] via-[#121824]/65 to-[#0B0F17]/20"
+    />
+  </>;
+}
+
 export function FajrHeroCard({
   city,
   settings,
@@ -30,7 +45,6 @@ export function FajrHeroCard({
   onTestCall,
   onCancelCallback,
 }: FajrHeroCardProps) {
-  const [bannerError, setBannerError] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
 
   const formattedCallTime = formatPrayerTime(
@@ -52,19 +66,7 @@ export function FajrHeroCard({
     >
       {/* Horizon artwork backdrop with measured scrim */}
       <div className="relative min-h-[210px] sm:min-h-[228px] w-full overflow-hidden bg-gradient-to-br from-[#162038] via-[#111827] to-[#2B2015] flex flex-col justify-end">
-        {!bannerError && (
-          <img
-            src="/src/assets/images/fajr_horizon_banner_1796005222548.jpg"
-            alt="Tranquil courtyard colonnade at pre-dawn twilight before Fajr"
-            referrerPolicy="no-referrer"
-            onError={() => setBannerError(true)}
-            className="absolute inset-0 h-full w-full object-cover object-center opacity-75"
-          />
-        )}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-[#121824] via-[#121824]/60 to-[#0B0F17]/35"
-        />
+        <DawnBackdrop />
 
         <div className="relative z-10 flex flex-wrap items-end justify-between gap-4 px-5 sm:px-6 pt-8 pb-5">
           <div className="max-w-lg">

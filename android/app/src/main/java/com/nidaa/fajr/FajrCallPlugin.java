@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.hardware.SensorManager;
+import android.location.Location;
 import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
@@ -15,6 +16,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Log;
 
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
@@ -28,6 +30,13 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.location.CurrentLocationRequest;
+import com.google.android.gms.location.Granularity;
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.Priority;
+import com.google.android.gms.tasks.CancellationTokenSource;
 
 import java.util.ArrayList;
 import java.util.Locale;
@@ -200,14 +209,16 @@ public class FajrCallPlugin extends Plugin {
         }
     }
 
-    // One main-thread completion per request. A stalled fused provider must not block network fixes.
+    // Try Google Play services and Android providers independently. Complete on the main thread.
     private final class LocationRequest {
         private final PluginCall call;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private final ArrayList<CancellationSignal> signals = new ArrayList<>();
+        private static final String TAG = "NidaaLocation";
+        private final CancellationTokenSource playServicesToken = new CancellationTokenSource();
         private int outstanding;
         private boolean done;
-        private final Runnable timeout = () -> fail("Location timed out. Check your connection and location settings.");
+        private final Runnable timeout = () -> fail("No recent position after 15 seconds. Check Android Location Accuracy or choose your city below.");
 
         LocationRequest(PluginCall call) { this.call = call; }
 
@@ -219,51 +230,85 @@ public class FajrCallPlugin extends Plugin {
                 try { return !manager.isProviderEnabled(name); }
                 catch (IllegalArgumentException | SecurityException unavailable) { return true; }
             });
-            outstanding = providers.size();
+            Context context = getContext();
+            boolean playServices = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
+                == ConnectionResult.SUCCESS;
+            outstanding = providers.size() + (playServices ? 1 : 0);
+            Log.i(TAG, "Approximate request. Android providers=" + providers + ", Play services=" + playServices);
             if (outstanding == 0) {
                 fail("No approximate location provider is enabled.");
                 return;
             }
             handler.postDelayed(timeout, 15_000);
+            if (playServices) requestPlayServices(context);
             for (String provider : providers) {
                 if (done) break;
                 CancellationSignal signal = new CancellationSignal();
                 signals.add(signal);
                 try {
                     LocationManagerCompat.getCurrentLocation(manager, provider, signal,
-                        ContextCompat.getMainExecutor(getContext()), fix -> {
-                            if (done) return;
-                            if (fix == null || !PrayerLocation.usableFix(
-                                    SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos(),
-                                    fix.getLatitude(), fix.getLongitude())) {
-                                unavailable();
-                                return;
-                            }
-                            finish();
-                            JSObject result = new JSObject();
-                            result.put("latitude", fix.getLatitude());
-                            result.put("longitude", fix.getLongitude());
-                            call.resolve(result);
-                        });
+                        ContextCompat.getMainExecutor(context), fix -> accept(provider, fix));
                 } catch (RuntimeException unavailable) {
-                    unavailable();
+                    unavailable(provider, "request unavailable");
                 }
             }
         }
 
-        private void unavailable() {
-            if (--outstanding == 0) fail("No recent approximate location available.");
+        private void requestPlayServices(Context context) {
+            try {
+                var request = new CurrentLocationRequest.Builder()
+                    .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+                    .setGranularity(Granularity.GRANULARITY_COARSE)
+                    .setMaxUpdateAgeMillis(120_000)
+                    .setDurationMillis(14_000)
+                    .build();
+                LocationServices.getFusedLocationProviderClient(context)
+                    .getCurrentLocation(request, playServicesToken.getToken())
+                    .addOnCompleteListener(ContextCompat.getMainExecutor(context), task -> {
+                        if (!task.isSuccessful()) {
+                            unavailable("Play services", "request failed");
+                            return;
+                        }
+                        accept("Play services", task.getResult());
+                    });
+            } catch (RuntimeException unavailable) {
+                unavailable("Play services", "request unavailable");
+            }
+        }
+
+        private void accept(String provider, Location fix) {
+            if (done) return;
+            if (fix == null || !PrayerLocation.usableFix(
+                    SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos(),
+                    fix.getLatitude(), fix.getLongitude())) {
+                unavailable(provider, "no recent usable position");
+                return;
+            }
+            Log.i(TAG, provider + " returned an approximate position");
+            finish();
+            JSObject result = new JSObject();
+            result.put("latitude", fix.getLatitude());
+            result.put("longitude", fix.getLongitude());
+            call.resolve(result);
+        }
+
+        private void unavailable(String provider, String reason) {
+            if (done) return;
+            Log.i(TAG, provider + ": " + reason);
+            if (--outstanding == 0) fail("Android could not get a recent position. Check Location Accuracy or choose your city below.");
         }
 
         private void fail(String message) {
             if (done) return;
             finish();
+            Log.i(TAG, "Approximate request failed: " + message);
             call.reject(message);
         }
 
         private void finish() {
             done = true;
             handler.removeCallbacks(timeout);
+            playServicesToken.cancel();
             for (CancellationSignal signal : signals) signal.cancel();
         }
     }

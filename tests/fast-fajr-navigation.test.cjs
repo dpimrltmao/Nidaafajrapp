@@ -29,6 +29,8 @@ test('Fast Fajr survives tab switches and Back; both quiz paths keep tests out o
     const callTab = nav.getByRole('link', { name: 'Call', exact: true });
     const streakTab = nav.getByRole('link', { name: 'Streak' });
     await page.getByRole('heading', { name: /choose your prayer location/i }).waitFor();
+    await page.waitForFunction(() => Array.from(document.images).some(img =>
+      img.src.includes('fajr_horizon_banner') && img.complete && img.naturalWidth > 0));
     await page.getByRole('button', { name: 'Choose location' }).click();
     await page.getByRole('button', { name: /London · United Kingdom/ }).click();
     await page.getByRole('heading', { name: /today's prayer times/i }).waitFor();
