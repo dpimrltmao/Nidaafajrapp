@@ -35,6 +35,8 @@ export interface LocationDiagnostics {
   location?: string;
   providers: Record<string, string>;
   source?: string;
+  lastKnown?: boolean;
+  ageMinutes?: number;
   elapsedMs: number;
 }
 

@@ -19,6 +19,14 @@ public class PrayerLocationTest {
         assertFalse(PrayerLocation.usableFix(-1, 52.6, -1.1));
     }
 
+    @Test public void acceptsOlderCoordinatesForReviewWithinOneDay() {
+        assertFalse(PrayerLocation.usableFix(180_000_000_000L, 52.6, -1.1));
+        assertTrue(PrayerLocation.usableLastKnownFix(180_000_000_000L, 52.6, -1.1));
+        assertFalse(PrayerLocation.usableLastKnownFix(86_401_000_000_000L, 52.6, -1.1));
+        assertFalse(PrayerLocation.usableLastKnownFix(-1, 52.6, -1.1));
+        assertFalse(PrayerLocation.usableLastKnownFix(0, 91, -1.1));
+    }
+
     @Test public void matchesWebSolarInstantsAcrossMethodsAndClockChanges() {
         try (Scanner scanner = new Scanner(getClass().getResourceAsStream("/solar.csv"))) {
             int count = 0;

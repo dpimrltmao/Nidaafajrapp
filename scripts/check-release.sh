@@ -31,16 +31,18 @@ from zipfile import ZipFile, ZIP_STORED
 for filename in sys.argv[1:]:
     with ZipFile(filename) as z:
         prefix = "base/assets/" if filename.endswith(".aab") else "assets/"
-        audio = prefix + "public/audio/malmo.mp3"
-        assert [name for name in z.namelist() if name.endswith(".mp3")] == [audio]
-        assert z.read(audio) == Path("public/audio/malmo.mp3").read_bytes()
-        if filename.endswith(".apk"):
-            assert z.getinfo(audio).compress_type == ZIP_STORED
+        recordings = list(Path("public/audio").glob("*.mp3"))
+        assert {name for name in z.namelist() if name.endswith(".mp3")} == {prefix + str(path) for path in recordings}
+        for path in recordings:
+            audio = prefix + str(path)
+            assert z.read(audio) == path.read_bytes()
+            if filename.endswith(".apk"):
+                assert z.getinfo(audio).compress_type == ZIP_STORED
         places = list(Path("public/places").glob("*.tsv"))
         ids = {line.split(b"\t", 1)[0] for path in places for line in path.read_bytes().splitlines() if line}
         assert len(ids) == 172403
         for path in places:
             assert z.read(prefix + str(path)) == path.read_bytes()
-        print(filename, "has the reviewed recording and", len(ids), "offline places in", len(places), "files")
+        print(filename, "has the reviewed recordings and", len(ids), "offline places in", len(places), "files")
 PY
 sha256sum "$apk" "$aab"

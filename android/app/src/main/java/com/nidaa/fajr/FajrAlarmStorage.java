@@ -39,7 +39,7 @@ final class FajrAlarmStorage {
             if (name.length() > 60) name = name.substring(0, 60);
             if (subtitle == null || subtitle.trim().isEmpty()) subtitle = "Dawn prayer · Adhan";
             if (subtitle.length() > 80) subtitle = subtitle.substring(0, 80);
-            muezzin = "malmo";
+            if (!"bodufolhudhoo".equals(muezzin)) muezzin = "malmo";
             if (early) subtitle = "Pre-Fajr reminder · Prayer time is later";
         }
     }

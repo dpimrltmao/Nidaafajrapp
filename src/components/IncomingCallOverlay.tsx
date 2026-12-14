@@ -74,7 +74,7 @@ export function IncomingCallOverlay({
   if (phase === 'idle') return null;
 
   const muezzin = MUEZZIN_PROFILES[settings.muezzin];
-  const currentPhrase = FAJR_ADHAN_PHRASES[activePhraseIndex] ?? FAJR_ADHAN_PHRASES[0];
+  const currentPhrase = muezzin.phraseStarts ? FAJR_ADHAN_PHRASES[activePhraseIndex] : undefined;
   const mins = String(Math.floor(callSeconds / 60)).padStart(2, '0');
   const secs = String(callSeconds % 60).padStart(2, '0');
   const formattedLocalNow = formatPrayerTime(now, city?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, settings.use24Hour);
@@ -178,23 +178,24 @@ export function IncomingCallOverlay({
               )}
             </div>
 
-            {/* Live Adhan Recitation Card */}
-            <div className="rounded-3xl border border-white/12 bg-[#121824]/90 p-5 text-center space-y-2.5">
-              <p
-                dir="rtl"
-                lang="ar"
-                className="text-2xl sm:text-3xl font-semibold text-[#F4F6FA] leading-relaxed"
-              >
-                {currentPhrase.arabic}
-              </p>
-              <p className="text-sm font-medium text-[#E2A856]">
-                {currentPhrase.transliteration}
-              </p>
-              <p className="text-xs text-[#9BA5B7]">{currentPhrase.english}</p>
-              <p className="pt-1 font-mono text-[11px] text-[#647084] tabular-nums">
-                Phrase {activePhraseIndex + 1} of {FAJR_ADHAN_PHRASES.length}
-              </p>
-            </div>
+            {currentPhrase ? (
+              <div className="rounded-3xl border border-white/12 bg-[#121824]/90 p-5 text-center space-y-2.5">
+                <p
+                  dir="rtl"
+                  lang="ar"
+                  className="text-2xl sm:text-3xl font-semibold text-[#F4F6FA] leading-relaxed"
+                >
+                  {currentPhrase.arabic}
+                </p>
+                <p className="text-sm font-medium text-[#E2A856]">
+                  {currentPhrase.transliteration}
+                </p>
+                <p className="text-xs text-[#9BA5B7]">{currentPhrase.english}</p>
+                <p className="pt-1 font-mono text-[11px] text-[#647084] tabular-nums">
+                  Phrase {activePhraseIndex + 1} of {FAJR_ADHAN_PHRASES.length}
+                </p>
+              </div>
+            ) : <p className="text-sm text-[#CBD3E1]">Playing Fajr Adhan · {muezzin.name}</p>}
 
           </div>
         )}

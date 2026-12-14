@@ -161,7 +161,8 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
             });
             return { latitude: 52.180217, longitude: -1.574812,
               diagnostics: { androidApi: 37, permission: 'approximate granted', location: 'on',
-                providers: { 'Play services': 'received position', fused: 'waiting' }, source: 'Play services', elapsedMs: 90 },
+                providers: { 'Play services': 'received position', fused: 'waiting' }, source: 'Play services', elapsedMs: 90,
+                lastKnown: window.useLastKnownPosition === true, ageMinutes: window.useLastKnownPosition ? 18 : 0 },
             };
           }
           if (name === 'configureDaily') window.fajrSchedule = options;
@@ -192,12 +193,13 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     await page.getByTestId('hero-armed-switch').click();
     await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.latitude === 30.0444);
 
-    await page.evaluate(() => { window.locationLookupDenied = false; });
+    await page.evaluate(() => { window.useLastKnownPosition = true; });
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('searchbox').fill('Nidaa unlisted village 987654');
     await dialog.getByText(/No matching city/).waitFor();
     await page.context().setOffline(true);
     await dialog.getByRole('button', { name: 'Use approximate location' }).click();
+    await dialog.getByText(/last known position from about 18 minutes ago/i).waitFor();
     await dialog.getByLabel('IANA time zone').fill('Europe/London');
     assert.equal(await page.evaluate(() => window.fajrSchedule.latitude), 30.0444);
     await dialog.getByText('Confirm location').click();
@@ -244,6 +246,12 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     await maximum.uncheck();
     await page.waitForFunction(() => window.fajrSchedule.recitation && !window.fajrSchedule.maximum);
     await nav.getByRole('link', {name:'Muezzin'}).click();
+    await page.getByRole('button', {name:/^Bodufolhudhoo/}).click();
+    await page.waitForFunction(() => window.fajrSchedule?.muezzin === 'bodufolhudhoo');
+    await page.reload();
+    const maldives = page.getByRole('button', {name:/^Bodufolhudhoo/});
+    await maldives.waitFor();
+    assert.equal(await maldives.getAttribute('aria-pressed'), 'true');
     await page.evaluate(() => {
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () {
@@ -251,11 +259,17 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
         return play.call(this);
       };
     });
-    await page.getByRole('button', {name:/Preview Malmö/}).click();
-    await page.waitForFunction(() => window.previewAudio?.src.endsWith('/audio/malmo.mp3')
-      && window.previewAudio.currentTime > 0.1 && Math.abs(window.previewAudio.duration - 237) < 0.5);
-    await page.getByRole('button', {name:/Stop preview/}).click();
-    assert.equal(await page.evaluate(() => window.previewAudio.paused), true);
+    // Capacitor serves these files locally. Block off-device requests while testing both previews.
+    const origin = new URL(page.url()).origin;
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    for (const [name, filename, duration] of [['Malmö', 'malmo', 237], ['Bodufolhudhoo', 'bodufolhudhoo', 284.59]]) {
+      await page.getByRole('button', {name:new RegExp('^Preview ' + name)}).click();
+      await page.waitForFunction(({ filename, duration }) => window.previewAudio?.src.endsWith('/audio/' + filename + '.mp3')
+        && window.previewAudio.currentTime > 0.1 && Math.abs(window.previewAudio.duration - duration) < 0.5,
+      {filename, duration});
+      await page.getByRole('button', {name:/Stop preview/}).click();
+      assert.equal(await page.evaluate(() => window.previewAudio.paused), true);
+    }
   } finally {
     await browser?.close();
     await server.close();

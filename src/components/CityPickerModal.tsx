@@ -127,8 +127,13 @@ export function CityPickerModal({ currentCity, onClose, onSelectCity }: Props) {
             </ul>
           </>}
         </> : <>
-          <p className="text-sm">{mode === 'gps' ? 'Approximate device coordinates. ' : ''}
-            Check the suggested device time zone against this location before confirming.</p>
+          {mode === 'gps' && diagnostics?.lastKnown ? (
+            <p className="text-sm text-[#FDE68A]" role="status">
+              Last known position from about {diagnostics.ageMinutes} minutes ago. Save it only if you are still in this area.
+              Check the time zone below.
+            </p>
+          ) : <p className="text-sm">{mode === 'gps' ? 'Approximate device coordinates. ' : ''}
+            Check the suggested device time zone against this location before confirming.</p>}
           <label className="block text-sm">Latitude (−90 to 90)
             <input className={input} readOnly={mode === 'gps'} value={lat} onChange={e => setLat(e.target.value)}/></label>
           <label className="block text-sm">Longitude (−180 to 180)

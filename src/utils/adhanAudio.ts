@@ -6,6 +6,12 @@ export interface MuezzinProfile {
   maqam: string;
   origin: string;
   audioUrl: string;
+  phraseStarts?: readonly number[];
+  sourceUrl: string;
+  credit: string;
+  license: string;
+  licenseUrl: string;
+  edits?: string;
 }
 
 export const MUEZZIN_PROFILES: Record<MuezzinId, MuezzinProfile> = {
@@ -15,6 +21,23 @@ export const MUEZZIN_PROFILES: Record<MuezzinId, MuezzinProfile> = {
     maqam: 'Fajr Adhan',
     origin: 'Islamic Center Malmö',
     audioUrl: '/audio/malmo.mp3',
+    phraseStarts: [0, 30.9, 72.4, 112.6, 151.1, 188.2, 197.1, 209.5, 222.9],
+    sourceUrl: 'https://commons.wikimedia.org/?curid=69511708',
+    credit: 'Islamic Center Malmö, 19 August 2012',
+    license: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    edits: 'Audio excerpt, level adjusted and converted to MP3.',
+  },
+  bodufolhudhoo: {
+    id: 'bodufolhudhoo',
+    name: 'Bodufolhudhoo',
+    maqam: 'Fajr Adhan',
+    origin: 'Maldives',
+    audioUrl: '/audio/bodufolhudhoo.mp3',
+    sourceUrl: 'https://freesound.org/people/jrosin/sounds/861625/',
+    credit: 'Field recording by jrosin',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
   },
 };
 
@@ -292,7 +315,7 @@ class AdhanAudioEngine {
     audio.muted = this.muted;
     this.adhanAudioEl = audio;
 
-    onPhrase?.(0);
+    onPhrase?.(profile.phraseStarts ? 0 : -1);
 
     const targetVol = this.getTargetAdhanVolume();
     if (this.gentle && !this.muted) {
@@ -318,9 +341,8 @@ class AdhanAudioEngine {
     }
 
     audio.addEventListener('timeupdate', () => {
-      if (!audio.duration || !Number.isFinite(audio.duration)) return;
-      const starts = [0, 30.9, 72.4, 112.6, 151.1, 188.2, 197.1, 209.5, 222.9];
-      onPhrase?.(starts.filter(start => start <= audio.currentTime).length - 1);
+      if (!profile.phraseStarts || !audio.duration || !Number.isFinite(audio.duration)) return;
+      onPhrase?.(profile.phraseStarts.filter(start => start <= audio.currentTime).length - 1);
     });
 
     audio.addEventListener('ended', () => {

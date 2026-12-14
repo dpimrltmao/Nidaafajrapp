@@ -19,6 +19,7 @@ import com.getcapacitor.PluginCall;
 import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.tasks.CancellationTokenSource;
 import com.google.android.gms.tasks.Tasks;
 import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
@@ -158,7 +159,21 @@ public class ApproximateLocationTest {
                 });
                 assertTrue(response.await(20, TimeUnit.SECONDS));
                 assertNotNull(error[0], result[0]);
-                assertEquals("Play services", result[0].getJSObject("diagnostics").getString("source"));
+                String provider = result[0].getJSObject("diagnostics").getString("source");
+                assertTrue("Unexpected provider " + provider, "Play services".equals(provider) || "Play services cache".equals(provider) || "fused".equals(provider));
+
+                // The OS fused provider may win the race. Check the exact Google request separately.
+                var token = new CancellationTokenSource();
+                try {
+                    var playFix = Tasks.await(FajrCallPlugin.coarsePlayServicesFix(ctx, token.getToken(), 120_000), 15, TimeUnit.SECONDS);
+                    assertNotNull("No fix through the Google Play services request", playFix);
+                    float[] playDistance = new float[1];
+                    Location.distanceBetween(injected.getLatitude(), injected.getLongitude(), playFix.getLatitude(),
+                        playFix.getLongitude(), playDistance);
+                    assertTrue("Unexpected Play services fix", playDistance[0] < 8000);
+                } finally {
+                    token.cancel();
+                }
                 float[] distance = new float[1];
                 Location.distanceBetween(injected.getLatitude(), injected.getLongitude(), result[0].getDouble("latitude"),
                     result[0].getDouble("longitude"), distance);

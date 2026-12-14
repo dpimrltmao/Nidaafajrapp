@@ -1,5 +1,6 @@
 import type { CallSettings, CityLocation, WakeLogEntry } from '../types/fajr';
 import { coordinateLocation, validLocation } from '../data/cities';
+import { MUEZZIN_PROFILES } from './adhanAudio';
 import { getLocalDateParts } from './prayerTimes';
 
 export const DEFAULT_SETTINGS: CallSettings = {
@@ -176,7 +177,9 @@ export function loadPersistedSettings(defaults: Partial<CallSettings> = {}): Cal
     result.recitation = result.recitation !== false;
     result.maximum = result.maximum === true;
     result.gentle = result.gentle === true || result.muezzin === 'dawn_chime';
-    result.muezzin = DEFAULT_SETTINGS.muezzin;
+    if (typeof result.muezzin !== 'string' || !Object.hasOwn(MUEZZIN_PROFILES, result.muezzin)) {
+      result.muezzin = DEFAULT_SETTINGS.muezzin;
+    }
     result.armed = result.armed === true;
     return result;
   } catch {

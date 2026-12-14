@@ -8,7 +8,7 @@ export type CalculationMethodId =
 
 export type AsrMethod = 'SHAFI' | 'HANAFI';
 
-export type MuezzinId = 'malmo';
+export type MuezzinId = 'malmo' | 'bodufolhudhoo';
 
 export type RingBehavior = 'phone_then_adhan' | 'direct_adhan';
 

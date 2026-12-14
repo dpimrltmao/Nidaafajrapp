@@ -29,7 +29,7 @@ run_locked_test() {
     adb shell settings put secure lock_screen_lock_after_timeout 0
     adb shell input keyevent KEYCODE_SLEEP
     sleep 4
-    run_tests -e class "$class_package.FastFajrPlaybackTest" -e locked true
+    run_tests -e class "$class_package.FastFajrPlaybackTest" -e locked true -e recording "${1:-malmo}"
 }
 
 echo "Fresh install, approximate location, scheduling and audio"
@@ -42,7 +42,7 @@ if [[ "${1:-}" == pixel ]]; then
     run_tests -e class "$class_package.ApproximateLocationTest" -e googleApis true
     adb shell svc wifi disable
     adb shell svc data disable
-    run_locked_test
+    run_locked_test bodufolhudhoo
     exit
 fi
 run_tests -e notClass "$class_package.UpgradeRecoveryTest"

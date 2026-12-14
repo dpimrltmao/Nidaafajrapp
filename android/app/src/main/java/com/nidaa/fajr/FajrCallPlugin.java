@@ -35,9 +35,12 @@ import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.location.CurrentLocationRequest;
 import com.google.android.gms.location.Granularity;
+import com.google.android.gms.location.LastLocationRequest;
 import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.Priority;
+import com.google.android.gms.tasks.CancellationToken;
 import com.google.android.gms.tasks.CancellationTokenSource;
+import com.google.android.gms.tasks.Task;
 
 import java.util.ArrayList;
 import java.util.Locale;
@@ -179,6 +182,17 @@ public class FajrCallPlugin extends Plugin {
     }
 
     private static final String LOCATION_TAG = "NidaaLocation";
+    private static final long LOCATION_TIMEOUT_MS = 15_000;
+
+    static Task<Location> coarsePlayServicesFix(Context context, CancellationToken token, long maxUpdateAgeMs) {
+        var request = new CurrentLocationRequest.Builder()
+            .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+            .setGranularity(Granularity.GRANULARITY_COARSE)
+            .setMaxUpdateAgeMillis(maxUpdateAgeMs)
+            .setDurationMillis(LOCATION_TIMEOUT_MS - 1000)
+            .build();
+        return LocationServices.getFusedLocationProviderClient(context).getCurrentLocation(request, token);
+    }
     private LocationRequest activeLocation;
 
     @PluginMethod
@@ -210,7 +224,6 @@ public class FajrCallPlugin extends Plugin {
 
     // Try Google Play services and Android providers independently on the main thread.
     private final class LocationRequest {
-        private static final long TIMEOUT_MS = 15_000;
         private final PluginCall call;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private final ArrayList<CancellationSignal> signals = new ArrayList<>();
@@ -218,9 +231,11 @@ public class FajrCallPlugin extends Plugin {
         private final JSObject diagnostics = new JSObject();
         private final JSObject outcomes = new JSObject();
         private final long startedAt = SystemClock.elapsedRealtime();
+        private Location lastKnown;
+        private String lastKnownSource;
         private int outstanding;
         private boolean done;
-        private final Runnable timeout = () -> fail(
+        private final Runnable timeout = () -> completeOrFail(
             "No recent position after 15 seconds. Check Android Location Accuracy or choose your city below.",
             "LOCATION_TIMEOUT"
         );
@@ -264,16 +279,24 @@ public class FajrCallPlugin extends Plugin {
             int playStatus = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context);
             boolean playServices = playStatus == ConnectionResult.SUCCESS;
             outcomes.put("Play services", playServices ? "waiting" : "unavailable (" + playStatus + ")");
-            outstanding = providers.size() + (playServices ? 1 : 0);
+            outstanding = providers.size() + (playServices ? 2 : 0);
             if (outstanding == 0) {
                 fail("No approximate location provider is enabled.", "LOCATION_NO_PROVIDER");
                 return;
             }
 
-            handler.postDelayed(timeout, TIMEOUT_MS);
-            if (playServices) requestPlayServices(context);
+            handler.postDelayed(timeout, LOCATION_TIMEOUT_MS);
+            if (playServices) {
+                requestPlayServices(context);
+                requestPlayServicesCache(context);
+            }
             for (String provider : providers) {
                 if (done) break;
+                try {
+                    rememberLastKnown(provider, manager.getLastKnownLocation(provider));
+                } catch (RuntimeException unavailable) {
+                    // A missing or restricted cache does not prevent a fresh update.
+                }
                 CancellationSignal signal = new CancellationSignal();
                 signals.add(signal);
                 try {
@@ -301,14 +324,7 @@ public class FajrCallPlugin extends Plugin {
 
         private void requestPlayServices(Context context) {
             try {
-                var request = new CurrentLocationRequest.Builder()
-                    .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
-                    .setGranularity(Granularity.GRANULARITY_COARSE)
-                    .setMaxUpdateAgeMillis(120_000)
-                    .setDurationMillis(TIMEOUT_MS - 1000)
-                    .build();
-                LocationServices.getFusedLocationProviderClient(context)
-                    .getCurrentLocation(request, playServicesToken.getToken())
+                coarsePlayServicesFix(context, playServicesToken.getToken(), 0)
                     .addOnCompleteListener(ContextCompat.getMainExecutor(context), task -> {
                         if (!task.isSuccessful()) {
                             String reason = task.getException() instanceof ApiException api
@@ -325,20 +341,73 @@ public class FajrCallPlugin extends Plugin {
             }
         }
 
+        private void requestPlayServicesCache(Context context) {
+            String provider = "Play services cache";
+            outcomes.put(provider, "waiting");
+            try {
+                var request = new LastLocationRequest.Builder()
+                    .setMaxUpdateAgeMillis(PrayerLocation.LAST_KNOWN_AGE_MS)
+                    .setGranularity(Granularity.GRANULARITY_COARSE)
+                    .build();
+                LocationServices.getFusedLocationProviderClient(context).getLastLocation(request)
+                    .addOnCompleteListener(ContextCompat.getMainExecutor(context), task -> {
+                        if (done) return;
+                        if (!task.isSuccessful()) {
+                            unavailable(provider, "request failed");
+                            return;
+                        }
+                        var cached = task.getResult();
+                        if (cached != null && fresh(cached)) {
+                            deliver(provider, cached, false);
+                            return;
+                        }
+                        unavailable(provider, rememberLastKnown(provider, cached));
+                    });
+            } catch (RuntimeException unavailable) {
+                unavailable(provider, "request unavailable");
+            }
+        }
+
+        private long ageNanos(Location fix) {
+            return SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos();
+        }
+
+        private boolean fresh(Location fix) {
+            return fix.getElapsedRealtimeNanos() > 0
+                && PrayerLocation.usableFix(ageNanos(fix), fix.getLatitude(), fix.getLongitude());
+        }
+
+        private String rememberLastKnown(String source, Location fix) {
+            if (fix == null) return "no position";
+            if (!PrayerLocation.valid(fix.getLatitude(), fix.getLongitude(), "UTC")) {
+                return "invalid coordinates";
+            }
+            long age = ageNanos(fix);
+            if (fix.getElapsedRealtimeNanos() <= 0 || age < 0) return "invalid position timestamp";
+            if (!PrayerLocation.usableLastKnownFix(age, fix.getLatitude(), fix.getLongitude())) {
+                return "older than 24 hours";
+            }
+            if (lastKnown == null || fix.getElapsedRealtimeNanos() > lastKnown.getElapsedRealtimeNanos()) {
+                lastKnown = fix;
+                lastKnownSource = source;
+            }
+            return "last known position (" + age / 60_000_000_000L + " min old)";
+        }
+
         private void accept(String provider, Location fix) {
             if (done) return;
-            if (fix == null) {
-                unavailable(provider, "no position");
-                return;
+            if (fix != null && fresh(fix)) {
+                deliver(provider, fix, false);
+            } else {
+                unavailable(provider, rememberLastKnown(provider, fix));
             }
-            if (!PrayerLocation.usableFix(
-                    SystemClock.elapsedRealtimeNanos() - fix.getElapsedRealtimeNanos(),
-                    fix.getLatitude(), fix.getLongitude())) {
-                unavailable(provider, "stale or invalid position");
-                return;
-            }
-            outcomes.put(provider, "received position");
+        }
+
+        private void deliver(String provider, Location fix, boolean lastKnownOnly) {
+            if (!lastKnownOnly) outcomes.put(provider, "received position");
             diagnostics.put("source", provider);
+            diagnostics.put("lastKnown", lastKnownOnly);
+            diagnostics.put("ageMinutes", ageNanos(fix) / 60_000_000_000L);
             finish();
             Log.i(LOCATION_TAG, "Location success " + diagnostics);
             JSObject result = new JSObject();
@@ -352,9 +421,19 @@ public class FajrCallPlugin extends Plugin {
             if (done) return;
             outcomes.put(provider, reason);
             if (--outstanding == 0) {
-                fail("Android could not get a recent position. Check Location Accuracy or choose your city below.",
+                completeOrFail("Android could not get a usable position. Choose your city or enter coordinates below.",
                     "LOCATION_NO_FIX");
             }
+        }
+
+        private void completeOrFail(String message, String code) {
+            if (done) return;
+            if (lastKnown != null && PrayerLocation.usableLastKnownFix(
+                    ageNanos(lastKnown), lastKnown.getLatitude(), lastKnown.getLongitude())) {
+                deliver(lastKnownSource, lastKnown, !fresh(lastKnown));
+                return;
+            }
+            fail(message, code);
         }
 
         private void fail(String message, String code) {

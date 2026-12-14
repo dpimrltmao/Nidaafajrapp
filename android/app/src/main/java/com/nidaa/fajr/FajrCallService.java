@@ -125,6 +125,10 @@ public class FajrCallService extends Service {
             && current.player.isPlaying() && current.player.getCurrentPosition() > 0;
     }
 
+    static int adhanDuration(String id) {
+        return playing(id, true) ? current.player.getDuration() : 0;
+    }
+
     static FajrWakeSession wakeSession(String id) {
         return active(id) == null ? null : current.wakeSession;
     }
@@ -470,7 +474,7 @@ public class FajrCallService extends Service {
                 candidate.setDataSource(this, soundUri);
             } else {
                 try (android.content.res.AssetFileDescriptor file = audio == 0
-                        ? getAssets().openFd("public/audio/malmo.mp3")
+                        ? getAssets().openFd("public/audio/" + session.voice().muezzin() + ".mp3")
                         : getResources().openRawResourceFd(audio)) {
                     candidate.setDataSource(file.getFileDescriptor(), file.getStartOffset(), file.getLength());
                 }
