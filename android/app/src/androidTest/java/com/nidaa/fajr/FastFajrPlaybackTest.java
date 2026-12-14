@@ -56,11 +56,15 @@ public class FastFajrPlaybackTest {
         try {
             audio.setStreamVolume(stream, 1, 0);
             await("Low alarm precondition", () -> audio.getStreamVolume(stream) == 1);
-            var voice = new FajrAlarmStorage.Voice("Test", "Fajr", "malmo", true, false, true, false);
+            boolean maldives = "bodufolhudhoo".equals(InstrumentationRegistry.getArguments().getString("recording"));
+            String recording = maldives ? "bodufolhudhoo" : "malmo";
+            int expectedDuration = maldives ? 284_590 : 237_000;
+            var voice = new FajrAlarmStorage.Voice("Test", "Fajr", recording, true, false, true, false);
             FajrAlarmStorage.setPreferences(ctx, true, false);
             assertTrue(FajrAlarmStorage.schedule(ctx, "test", System.currentTimeMillis() + 5000, "", voice, false));
             String id = prefs.getString("testId", null);
             assertNotNull(id);
+            assertEquals(recording, prefs.getString("testVoice", ""));
             try {
                 FajrAlarmStorage.reconcile(ctx, true);
                 await("Fast Fajr did not ring", () -> FajrCallService.playing(id, false));
@@ -73,7 +77,8 @@ public class FastFajrPlaybackTest {
                 assertEquals(media, audio.getStreamVolume(AudioManager.STREAM_MUSIC));
                 assertEquals(ring, audio.getStreamVolume(AudioManager.STREAM_RING));
                 instrumentation.runOnMainSync(() -> FajrCallService.act(id, FajrCallService.DECLINE));
-                await("Offline Adhan did not advance", () -> FajrCallService.playing(id, true));
+                await("Selected Adhan did not advance", () ->
+                    Math.abs(expectedDuration - FajrCallService.adhanDuration(id)) < 500);
                 assertEquals(audio.getStreamMaxVolume(stream), audio.getStreamVolume(stream));
                 instrumentation.runOnMainSync(() -> {
                     var session = FajrCallService.wakeSession(id);

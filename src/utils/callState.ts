@@ -1,6 +1,7 @@
 import type { CallSettings, CityLocation, WakeLogEntry } from '../types/fajr';
 import { coordinateLocation, validLocation } from '../data/cities';
-import { getLocalDateParts } from './prayerTimes';
+import { MUEZZIN_PROFILES } from './adhanAudio';
+import { CALCULATION_METHODS, getLocalDateParts, suggestedCalculationMethod } from './prayerTimes';
 
 export const DEFAULT_SETTINGS: CallSettings = {
   armed: false,
@@ -14,7 +15,8 @@ export const DEFAULT_SETTINGS: CallSettings = {
   recitation: true,
   autoCallbackOnMiss: true,
   use24Hour: false,
-  method: 'ISNA',
+  method: 'MWL',
+  methodMode: 'auto',
   asrMethod: 'SHAFI',
 };
 
@@ -144,7 +146,7 @@ export function migrateCity(city: CityLocation | null): CityLocation | null {
     city.timeZone === 'America/New_York' && !city.isGps;
   const confirmed = city.confirmed === true || (city.confirmed === undefined && !legacyDefault);
   if (city.isGps) {
-    const coordinates = coordinateLocation(String(city.latitude), String(city.longitude), city.timeZone, true);
+    const coordinates = coordinateLocation(String(city.latitude), String(city.longitude), city.timeZone, true, city.nearby);
     return coordinates && { ...coordinates, confirmed };
   }
   return { ...city, confirmed };
@@ -168,20 +170,33 @@ export function loadPersistedSettings(defaults: Partial<CallSettings> = {}): Cal
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.settings);
     if (!raw) return { ...DEFAULT_SETTINGS, ...defaults };
-    const result = { ...DEFAULT_SETTINGS, ...defaults, ...JSON.parse(raw) };
-    if (!['ISNA', 'MWL', 'UMM_AL_QURA', 'EGYPTIAN', 'KARACHI', 'DUBAI_AWQAF'].includes(result.method)) {
+    const persisted = JSON.parse(raw);
+    const result = { ...DEFAULT_SETTINGS, ...defaults, ...persisted };
+    const hasSavedMethod = typeof persisted?.method === 'string' && Object.hasOwn(CALCULATION_METHODS, persisted.method);
+    if (typeof result.method !== 'string' || !Object.hasOwn(CALCULATION_METHODS, result.method)) {
       result.method = DEFAULT_SETTINGS.method;
     }
+    // Older builds saved the chosen method without recording whether the user picked it.
+    const savedMode = persisted?.methodMode;
+    result.methodMode = savedMode === 'auto' || savedMode === 'manual' ? savedMode : hasSavedMethod ? 'manual' : 'auto';
     if (!Number.isInteger(result.offsetMinutes) || result.offsetMinutes < -30 || result.offsetMinutes > 0) result.offsetMinutes = 0;
     result.recitation = result.recitation !== false;
     result.maximum = result.maximum === true;
     result.gentle = result.gentle === true || result.muezzin === 'dawn_chime';
-    result.muezzin = DEFAULT_SETTINGS.muezzin;
+    if (typeof result.muezzin !== 'string' || !Object.hasOwn(MUEZZIN_PROFILES, result.muezzin)) {
+      result.muezzin = DEFAULT_SETTINGS.muezzin;
+    }
     result.armed = result.armed === true;
     return result;
   } catch {
     return { ...DEFAULT_SETTINGS, ...defaults };
   }
+}
+
+export function applyLocationMethod(settings: CallSettings, city: CityLocation | null): CallSettings {
+  if (settings.methodMode !== 'auto' || !city?.confirmed) return settings;
+  const method = suggestedCalculationMethod(city);
+  return settings.method === method ? settings : { ...settings, method };
 }
 
 export function savePersistedSettings(settings: CallSettings): void {

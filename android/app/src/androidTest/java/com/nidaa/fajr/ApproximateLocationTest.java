@@ -16,6 +16,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.tasks.CancellationTokenSource;
+import com.google.android.gms.tasks.Tasks;
 import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -57,6 +62,11 @@ public class ApproximateLocationTest {
                 });
                 assertTrue(result.await(20, TimeUnit.SECONDS));
                 assertNotNull(error[0], fix[0]);
+                var details = fix[0].getJSObject("diagnostics");
+                assertEquals("approximate granted", details.getString("permission"));
+                assertFalse(details.has("latitude"));
+                assertFalse(details.has("longitude"));
+                assertNotNull(details.getString("source"));
                 // Coarse permission deliberately perturbs the fix. No city data is consulted.
                 float[] distance = new float[1];
                 Location.distanceBetween(rural.getLatitude(), rural.getLongitude(), fix[0].getDouble("latitude"),
@@ -95,4 +105,97 @@ public class ApproximateLocationTest {
             }
         }
     }
+    @Test public void playServicesReturnsCoarseMockFixAfterSystemLocationIsEnabled() throws Exception {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        assumeTrue("true".equals(InstrumentationRegistry.getArguments().getString("googleApis")));
+        Context ctx = instrumentation.getTargetContext();
+        assertEquals(ConnectionResult.SUCCESS, GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(ctx));
+        assertEquals(PackageManager.PERMISSION_GRANTED, ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION));
+        assertEquals(PackageManager.PERMISSION_DENIED, ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION));
+        var gms = LocationServices.getFusedLocationProviderClient(ctx);
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            setLocationEnabled(false);
+            try {
+                CountDownLatch denied = new CountDownLatch(1);
+                JSObject[] failure = {null};
+                scenario.onActivity(activity -> {
+                    var plugin = (FajrCallPlugin) activity.getBridge().getPlugin("FajrCall").getInstance();
+                    plugin.getApproximateLocation(new PluginCall(null, "FajrCall", "off", "getApproximateLocation", new JSObject()) {
+                        @Override public void reject(String message, String code, JSObject data) {
+                            if ("LOCATION_OFF".equals(code)) failure[0] = data;
+                            denied.countDown();
+                        }
+                    });
+                });
+                assertTrue(denied.await(5, TimeUnit.SECONDS));
+                assertNotNull(failure[0]);
+                assertEquals("off", failure[0].getString("location"));
+            } finally {
+                setLocationEnabled(true);
+            }
+
+            Tasks.await(gms.setMockMode(true), 15, TimeUnit.SECONDS);
+            try {
+                var injected = new Location("fused");
+                injected.setLatitude(52.180217);
+                injected.setLongitude(-1.574812);
+                injected.setAccuracy(100);
+                injected.setTime(System.currentTimeMillis());
+                injected.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos());
+                Tasks.await(gms.setMockLocation(injected), 15, TimeUnit.SECONDS);
+
+                CountDownLatch response = new CountDownLatch(1);
+                JSObject[] result = {null};
+                String[] error = {"No response"};
+                scenario.onActivity(activity -> {
+                    var plugin = (FajrCallPlugin) activity.getBridge().getPlugin("FajrCall").getInstance();
+                    plugin.getApproximateLocation(new PluginCall(null, "FajrCall", "retry", "getApproximateLocation", new JSObject()) {
+                        @Override public void resolve(JSObject data) { result[0] = data; response.countDown(); }
+                        @Override public void reject(String message, String code, JSObject data) {
+                            error[0] = code + " " + data;
+                            response.countDown();
+                        }
+                    });
+                });
+                assertTrue(response.await(20, TimeUnit.SECONDS));
+                assertNotNull(error[0], result[0]);
+                String provider = result[0].getJSObject("diagnostics").getString("source");
+                assertTrue("Unexpected provider " + provider, "Play services".equals(provider) || "Play services cache".equals(provider) || "fused".equals(provider));
+
+                // The OS fused provider may win the race. Check the exact Google request separately.
+                var token = new CancellationTokenSource();
+                try {
+                    var playFix = Tasks.await(FajrCallPlugin.coarsePlayServicesFix(ctx, token.getToken(), 120_000), 15, TimeUnit.SECONDS);
+                    assertNotNull("No fix through the Google Play services request", playFix);
+                    float[] playDistance = new float[1];
+                    Location.distanceBetween(injected.getLatitude(), injected.getLongitude(), playFix.getLatitude(),
+                        playFix.getLongitude(), playDistance);
+                    assertTrue("Unexpected Play services fix", playDistance[0] < 8000);
+                } finally {
+                    token.cancel();
+                }
+                float[] distance = new float[1];
+                Location.distanceBetween(injected.getLatitude(), injected.getLongitude(), result[0].getDouble("latitude"),
+                    result[0].getDouble("longitude"), distance);
+                assertTrue("Unexpected coarse fix", distance[0] < 8000);
+            } finally {
+                Tasks.await(gms.setMockMode(false), 15, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    private static void setLocationEnabled(boolean enabled) throws Exception {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var result = instrumentation.getUiAutomation().executeShellCommand("cmd location set-location-enabled " + enabled);
+        try (var output = new android.os.ParcelFileDescriptor.AutoCloseInputStream(result)) {
+            output.readAllBytes();
+        }
+        var manager = instrumentation.getTargetContext().getSystemService(LocationManager.class);
+        long deadline = SystemClock.elapsedRealtime() + 5000;
+        while (manager.isLocationEnabled() != enabled && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(100);
+        }
+        assertEquals(enabled, manager.isLocationEnabled());
+    }
+
 }

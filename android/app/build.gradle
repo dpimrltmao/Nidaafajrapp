@@ -31,6 +31,13 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (System.getenv("NIDAA_SIDE_BY_SIDE") == "true") {
+                applicationIdSuffix ".locationqa"
+                resValue "string", "app_name", "Nidaa Fajr Test"
+                resValue "string", "title_activity_main", "Nidaa Fajr Test"
+            }
+        }
         release {
             minifyEnabled true
             shrinkResources true
@@ -49,6 +56,7 @@ repositories {
 }
 
 dependencies {
+    implementation 'com.google.android.gms:play-services-location:21.4.0'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"

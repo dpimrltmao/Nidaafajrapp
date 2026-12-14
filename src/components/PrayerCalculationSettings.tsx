@@ -3,10 +3,11 @@ import { CALCULATION_METHODS } from '../utils/prayerTimes';
 
 interface PrayerCalculationSettingsProps {
   settings: CallSettings;
+  hasLocation: boolean;
   onUpdateSettings: (patch: Partial<CallSettings>) => void;
 }
 
-export function PrayerCalculationSettings({ settings, onUpdateSettings }: PrayerCalculationSettingsProps) {
+export function PrayerCalculationSettings({ settings, hasLocation, onUpdateSettings }: PrayerCalculationSettingsProps) {
   return (
     <section aria-labelledby="prayer-calculation-heading" className="rounded-3xl border border-white/10 bg-[#121824] p-6 space-y-4">
       <h2 id="prayer-calculation-heading" className="font-display text-xl font-semibold">Prayer-time settings</h2>
@@ -20,12 +21,16 @@ export function PrayerCalculationSettings({ settings, onUpdateSettings }: Prayer
           </label>
           <select
             id="calc-method-select"
-            value={settings.method}
-            onChange={(e) =>
-              onUpdateSettings({ method: e.target.value as CalculationMethodId })
-            }
+            value={settings.methodMode === 'auto' ? 'auto' : settings.method}
+            onChange={(e) => {
+              const method = e.target.value;
+              onUpdateSettings(method === 'auto'
+                ? { methodMode: 'auto' }
+                : { methodMode: 'manual', method: method as CalculationMethodId });
+            }}
             className="w-full min-h-[44px] rounded-xl border border-white/15 bg-[#0B0F17] px-3 py-2 text-sm text-[#F4F6FA] focus:border-[#E2A856] focus:outline-none"
           >
+            <option value="auto">Automatic (by location)</option>
             {(Object.keys(CALCULATION_METHODS) as CalculationMethodId[]).map((key) => (
               <option key={key} value={key}>
                 {CALCULATION_METHODS[key].label}
@@ -33,7 +38,10 @@ export function PrayerCalculationSettings({ settings, onUpdateSettings }: Prayer
             ))}
           </select>
           <p className="text-xs text-[#8893A8]">
-            {CALCULATION_METHODS[settings.method].region}
+            {settings.methodMode === 'auto' && !hasLocation ? 'Choose a location to see the suggested method.'
+              : settings.methodMode === 'auto'
+                ? `Suggested for your area · ${CALCULATION_METHODS[settings.method].label}`
+                : CALCULATION_METHODS[settings.method].region}
           </p>
         </div>
 

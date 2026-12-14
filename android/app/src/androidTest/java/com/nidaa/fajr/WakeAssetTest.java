@@ -10,12 +10,17 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public class WakeAssetTest {
     @Test public void opensOfflineAdhanThroughNativeFileDescriptor() throws Exception {
+        verifyRecording("malmo", 237_000);
+        verifyRecording("bodufolhudhoo", 284_590);
+    }
+
+    private void verifyRecording(String id, int durationMs) throws Exception {
         var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         MediaPlayer player = new MediaPlayer();
-        try (var file = context.getAssets().openFd("public/audio/malmo.mp3")) {
+        try (var file = context.getAssets().openFd("public/audio/" + id + ".mp3")) {
             player.setDataSource(file.getFileDescriptor(), file.getStartOffset(), file.getLength());
             player.prepare();
-            assertTrue(Math.abs(237000 - player.getDuration()) < 500);
+            assertTrue(Math.abs(durationMs - player.getDuration()) < 500);
         } finally {
             player.release();
         }

@@ -8,9 +8,14 @@ export type CalculationMethodId =
 
 export type AsrMethod = 'SHAFI' | 'HANAFI';
 
-export type MuezzinId = 'malmo';
+export type MuezzinId = 'malmo' | 'bodufolhudhoo';
 
 export type RingBehavior = 'phone_then_adhan' | 'direct_adhan';
+
+export interface NearbyPlace {
+  name: string;
+  country: string;
+}
 
 export interface CityLocation {
   id: string;
@@ -20,6 +25,7 @@ export interface CityLocation {
   longitude: number;
   timeZone: string;
   isGps?: boolean;
+  nearby?: NearbyPlace;
   region?: string;
   confirmed?: boolean;
 }
@@ -37,6 +43,7 @@ export interface CallSettings {
   autoCallbackOnMiss: boolean;
   use24Hour: boolean;
   method: CalculationMethodId;
+  methodMode: 'auto' | 'manual';
   asrMethod: AsrMethod;
 }
 

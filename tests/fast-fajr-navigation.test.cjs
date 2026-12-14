@@ -29,9 +29,15 @@ test('Fast Fajr survives tab switches and Back; both quiz paths keep tests out o
     const callTab = nav.getByRole('link', { name: 'Call', exact: true });
     const streakTab = nav.getByRole('link', { name: 'Streak' });
     await page.getByRole('heading', { name: /choose your prayer location/i }).waitFor();
+    await page.waitForFunction(() => Array.from(document.images).some(img =>
+      img.src.includes('fajr_horizon_banner') && img.complete && img.naturalWidth > 0));
     await page.getByRole('button', { name: 'Choose location' }).click();
-    await page.getByRole('button', { name: /London · United Kingdom/ }).click();
+    await page.getByRole('searchbox').fill('London, UK');
+    await page.getByRole('button', { name: /London · .*United Kingdom/ }).first().click();
     await page.getByRole('heading', { name: /today's prayer times/i }).waitFor();
+    await page.waitForFunction(() => Array.from(document.images).some(img =>
+      img.src.includes('fajr_horizon_banner') && img.complete && img.naturalWidth > 0));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await streakTab.click();
     await page.getByRole('heading', { name: '7-Day Fajr Call Consistency' }).waitFor();
     const historyBefore = await page.getByTestId('streak-count').textContent();
@@ -51,6 +57,11 @@ test('Fast Fajr survives tab switches and Back; both quiz paths keep tests out o
     await page.clock.fastForward(11_000);
 
     const call = page.getByTestId('call-overlay');
+    const ripple = call.locator('.animate-ring-ripple');
+    await ripple.waitFor({ state: 'attached' });
+    assert.equal(await ripple.evaluate(el => getComputedStyle(el).animationName), 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    assert.notEqual(await ripple.evaluate(el => getComputedStyle(el).animationName), 'none');
     await call.getByRole('button', { name: 'Decline Fajr call' }).click();
     const quiz = call.getByRole('region', { name: 'Wake verification challenge' });
     await quiz.waitFor();
@@ -137,18 +148,25 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
   try {
     if (!server.httpServer.listening) await once(server.httpServer, 'listening');
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/London' });
     await page.addInitScript(() => {
       window.locationLookupDenied = true;
-      const methods = ['testNow', 'scheduleTest', 'disableDaily', 'configureDaily', 'getLockScreenStatus', 'getApproximateLocation'];
+      const methods = ['testNow', 'scheduleTest', 'disableDaily', 'configureDaily', 'getLockScreenStatus', 'getApproximateLocation', 'lookupNearbyPlace'];
       window.androidBridge = {};
       window.Capacitor = {
         PluginHeaders: [{ name: 'FajrCall', methods: methods.map(name => ({ name, rtype: 'promise' })) }],
         nativePromise: async (_, name, options) => {
           if (name === 'getApproximateLocation') {
-            if (window.locationLookupDenied) throw new Error('Permission denied');
-            return { latitude: 52.180217, longitude: -1.574812 };
+            if (window.locationLookupDenied) throw Object.assign(new Error('Permission denied'), {
+              code: 'LOCATION_PERMISSION', data: {androidApi: 37, permission: 'approximate denied', providers: {}, elapsedMs: 6},
+            });
+            return { latitude: 52.180217, longitude: -1.574812,
+              diagnostics: { androidApi: 37, permission: 'approximate granted', location: 'on',
+                providers: { 'Play services': 'received position', fused: 'waiting' }, source: 'Play services', elapsedMs: 90,
+                lastKnown: window.useLastKnownPosition === true, ageMinutes: window.useLastKnownPosition ? 18 : 0 },
+            };
           }
+          if (name === 'lookupNearbyPlace') return {name: 'Warwick', country: 'United Kingdom'};
           if (name === 'configureDaily') window.fajrSchedule = options;
           if (name === 'scheduleTest' || name === 'testNow') window.preview = options;
           return {
@@ -163,38 +181,53 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     await page.getByTestId('topbar-armed-status').click();
     assert.equal(await page.evaluate(() => window.fajrSchedule), undefined);
     const dialog = page.getByRole('dialog', { name: 'Select Prayer Location' });
-    await dialog.getByRole('button', { name: 'Use approximate location' }).click();
-    await dialog.getByText(/Permission denied/).waitFor();
-    await dialog.getByRole('button', { name: /Cairo · Egypt/i }).click();
-    await page.getByTestId('hero-armed-switch').click();
-    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.latitude === 30.0444);
-
+    await dialog.getByRole('button', { name: 'Use my location' }).click();
+    await dialog.getByText(/allow location in your app settings/i).waitFor();
     await page.evaluate(() => { window.locationLookupDenied = false; });
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+    await dialog.getByRole('heading', { name: 'Near Warwick' }).waitFor();
+    await dialog.getByRole('button', { name: 'Use this location' }).waitFor();
+    assert.equal(await dialog.getByLabel(/latitude|longitude/i).count(), 0);
+    assert.equal(await dialog.getByText(/location check details/i).count(), 0);
+    await dialog.getByRole('button', { name: 'Choose a city instead' }).click();
+    await dialog.getByRole('searchbox').fill('Cairo');
+    await dialog.getByRole('button', { name: /Cairo · .*Egypt/i }).first().click();
+    await page.getByTestId('hero-armed-switch').click();
+    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.timeZone === 'Africa/Cairo'
+      && window.fajrSchedule.method === 'EGYPTIAN');
+
+    const priorLatitude = await page.evaluate(() => window.fajrSchedule.latitude);
+    await page.evaluate(() => { window.useLastKnownPosition = true; });
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('searchbox').fill('Nidaa unlisted village 987654');
     await dialog.getByText(/No matching city/).waitFor();
     await page.context().setOffline(true);
-    await dialog.getByRole('button', { name: 'Use approximate location' }).click();
-    await dialog.getByLabel('IANA time zone').fill('Europe/London');
-    assert.equal(await page.evaluate(() => window.fajrSchedule.latitude), 30.0444);
-    await dialog.getByText('Confirm location').click();
+    await dialog.getByRole('button', { name: 'Use my location' }).click();
+    await dialog.getByText(/last known location from about 18 minutes ago/i).waitFor();
+    assert.equal(await page.evaluate(() => window.fajrSchedule.latitude), priorLatitude);
+    await dialog.getByRole('heading', {name:'Near Warwick'}).waitFor();
+    await dialog.getByRole('button', {name:'Use this location'}).click();
     await page.waitForFunction(() => window.fajrSchedule?.locationConfirmed && window.fajrSchedule.enabled
       && window.fajrSchedule.latitude === 52.180217 && window.fajrSchedule.longitude === -1.574812);
     await dialog.waitFor({ state: 'hidden' });
-    await page.getByText(/Approximate location, 52.1802, -1.5748/).waitFor();
+    await page.getByText('Near Warwick, United Kingdom').waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.nidaa_city_v1).nearby.name), 'Warwick');
     await page.context().setOffline(false);
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('searchbox').fill('Eindhoven, Netherlands');
     await dialog.getByRole('button', {name:/Eindhoven · North Brabant/}).click();
     await page.waitForFunction(() => window.fajrSchedule.latitude === 51.44083 && window.fajrSchedule.timeZone === 'Europe/Amsterdam');
-    await page.locator('#calc-method-select').selectOption('MWL');
-    await page.waitForFunction(() => window.fajrSchedule.method === 'MWL');
+    await page.locator('#calc-method-select').selectOption('ISNA');
+    await page.waitForFunction(() => window.fajrSchedule.method === 'ISNA');
     await page.reload();
-    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.method === 'MWL' && window.fajrSchedule.longitude === 5.47778);
+    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.method === 'ISNA' && window.fajrSchedule.longitude === 5.47778);
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('searchbox').fill('Leicester, UK');
     await dialog.getByRole('button', {name:/Leicester · England/}).click();
-    await page.waitForFunction(() => window.fajrSchedule.method === 'MWL' && window.fajrSchedule.timeZone === 'Europe/London' && window.fajrSchedule.latitude === 52.6386);
+    await page.waitForFunction(() => window.fajrSchedule.method === 'ISNA' && window.fajrSchedule.timeZone === 'Europe/London' && window.fajrSchedule.latitude === 52.6386);
+    await page.locator('#calc-method-select').selectOption('auto');
+    await page.waitForFunction(() => window.fajrSchedule.method === 'MWL');
+    await page.getByText('Suggested for your area · Muslim World League').waitFor();
     const nav = page.getByRole('navigation', { name: 'App screens' });
     await nav.getByRole('link', {name:'Call', exact:true}).click();
     await page.getByText('1 / 7', {exact:true}).waitFor();
@@ -221,6 +254,12 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     await maximum.uncheck();
     await page.waitForFunction(() => window.fajrSchedule.recitation && !window.fajrSchedule.maximum);
     await nav.getByRole('link', {name:'Muezzin'}).click();
+    await page.getByRole('button', {name:/^Bodufolhudhoo/}).click();
+    await page.waitForFunction(() => window.fajrSchedule?.muezzin === 'bodufolhudhoo');
+    await page.reload();
+    const maldives = page.getByRole('button', {name:/^Bodufolhudhoo/});
+    await maldives.waitFor();
+    assert.equal(await maldives.getAttribute('aria-pressed'), 'true');
     await page.evaluate(() => {
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () {
@@ -228,11 +267,17 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
         return play.call(this);
       };
     });
-    await page.getByRole('button', {name:/Preview Malmö/}).click();
-    await page.waitForFunction(() => window.previewAudio?.src.endsWith('/audio/malmo.mp3')
-      && window.previewAudio.currentTime > 0.1 && Math.abs(window.previewAudio.duration - 237) < 0.5);
-    await page.getByRole('button', {name:/Stop preview/}).click();
-    assert.equal(await page.evaluate(() => window.previewAudio.paused), true);
+    // Capacitor serves these files locally. Block off-device requests while testing both previews.
+    const origin = new URL(page.url()).origin;
+    await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    for (const [name, filename, duration] of [['Malmö', 'malmo', 237], ['Bodufolhudhoo', 'bodufolhudhoo', 284.59]]) {
+      await page.getByRole('button', {name:new RegExp('^Preview ' + name)}).click();
+      await page.waitForFunction(({ filename, duration }) => window.previewAudio?.src.endsWith('/audio/' + filename + '.mp3')
+        && window.previewAudio.currentTime > 0.1 && Math.abs(window.previewAudio.duration - duration) < 0.5,
+      {filename, duration});
+      await page.getByRole('button', {name:/Stop preview/}).click();
+      assert.equal(await page.evaluate(() => window.previewAudio.paused), true);
+    }
   } finally {
     await browser?.close();
     await server.close();
@@ -262,15 +307,15 @@ test('upgrade keeps the ambiguous New York entry paused and validates manual off
     await page.reload();
     await page.getByRole('button', {name:'Change City'}).click();
     await page.context().setOffline(true);
-    await page.getByText(/Enter coordinates and/).click();
+    await page.getByRole('button', {name:'Enter location manually'}).click();
     await page.getByLabel(/Latitude/).fill('91');
     await page.getByLabel(/Longitude/).fill('5.412');
     const confirm = page.getByRole('button', {name:'Confirm location'});
     assert.ok(await confirm.isDisabled());
     await page.getByLabel(/Latitude/).fill('51.594');
-    await page.getByLabel(/IANA time zone/).fill('No/SuchCity');
+    await page.getByLabel(/^Time zone$/).fill('No/SuchCity');
     assert.ok(await confirm.isDisabled());
-    await page.getByLabel(/IANA time zone/).fill('Europe/Amsterdam');
+    await page.getByLabel(/^Time zone$/).fill('Europe/Amsterdam');
     await confirm.click();
     await page.waitForFunction(() => JSON.parse(localStorage.nidaa_city_v1).latitude === 51.594);
     const settings = await page.evaluate(() => JSON.parse(localStorage.nidaa_settings_v1));

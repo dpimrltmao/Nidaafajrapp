@@ -32,66 +32,69 @@ export function MuezzinPanel({ settings, previewingMuezzin, onUpdateSettings, on
         <span className="block text-sm font-medium text-[#F4F6FA]">
           Adhan Recitation Voice
         </span>
-        <div className="space-y-2">
+        <ul className="space-y-2">
           {(Object.keys(MUEZZIN_PROFILES) as MuezzinId[]).map((id) => {
             const profile = MUEZZIN_PROFILES[id];
             const selected = settings.muezzin === id;
             const isPreviewing = previewingMuezzin === id;
 
             return (
-              <div
+              <li
                 key={id}
-                className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 transition-colors ${
+                className={`space-y-2 rounded-2xl border p-3.5 transition-colors ${
                   selected
                     ? 'border-[#E2A856] bg-[#E2A856]/10'
                     : 'border-white/10 bg-[#0B0F17]/60'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ muezzin: id })}
-                  aria-pressed={selected}
-                  className="flex-1 text-left min-h-[44px] focus-visible:outline-2 focus-visible:outline-[#E2A856]"
-                >
-                  <p className="text-sm font-semibold text-[#F4F6FA]">{profile.name}</p>
-                  <p className="text-xs text-[#9BA5B7]">
-                    {profile.maqam}
-                    <span aria-hidden="true" className="mx-1.5 text-white/30">·</span>
-                    <span>{profile.origin}</span>
-                  </p>
-                </button>
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ muezzin: id })}
+                    aria-pressed={selected}
+                    className="flex-1 text-left min-h-[44px] focus-visible:outline-2 focus-visible:outline-[#E2A856]"
+                  >
+                    <p className="text-sm font-semibold text-[#F4F6FA]">{profile.name}</p>
+                    <p className="text-xs text-[#9BA5B7]">
+                      {profile.maqam}
+                      <span aria-hidden="true" className="mx-1.5 text-white/30">·</span>
+                      <span>{profile.origin}</span>
+                    </p>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => onPreviewMuezzin(id)}
-                  aria-label={
-                    isPreviewing
-                      ? `Stop preview for ${profile.name}`
-                      : `Preview ${profile.name}`
-                  }
-                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    isPreviewing
-                      ? 'border-[#E2A856] bg-[#E2A856] text-[#0B0F17]'
-                      : 'border-white/15 bg-white/5 text-[#F4F6FA] hover:bg-white/10'
-                  }`}
-                >
-                  <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{isPreviewing ? 'Stop' : 'Preview'}</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => onPreviewMuezzin(id)}
+                    aria-label={
+                      isPreviewing
+                        ? `Stop preview for ${profile.name}`
+                        : `Preview ${profile.name}`
+                    }
+                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      isPreviewing
+                        ? 'border-[#E2A856] bg-[#E2A856] text-[#0B0F17]'
+                        : 'border-white/15 bg-white/5 text-[#F4F6FA] hover:bg-white/10'
+                    }`}
+                  >
+                    <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{isPreviewing ? 'Stop' : 'Preview'}</span>
+                  </button>
+                </div>
+                <p className="text-xs text-[#9BA5B7]">
+                  <a className="underline" href={profile.sourceUrl}>{profile.credit}</a>
+                  {' · '}
+                  <a className="underline" href={profile.licenseUrl}>{profile.license}</a>
+                  {profile.edits && <span className="block mt-1">{profile.edits}</span>}
+                </p>
+              </li>
             );
           })}
-        </div>
+        </ul>
       </div>
       <label className="flex items-center gap-3 min-h-11 text-sm">
         <input type="checkbox" disabled={settings.maximum} checked={settings.gentle && !settings.maximum} onChange={e => onUpdateSettings({ gentle: e.target.checked })}/>
         Gentle Adhan fade-in {settings.maximum && '(off in maximum mode)'}
       </label>
-      <p className="text-xs text-[#9BA5B7]">
-        <a className="underline" href="https://commons.wikimedia.org/?curid=69511708">Eid al-Fitr Fajr azan at Malmö Mosque</a>,
-        Islamic Center Malmö, 19 August 2012 · <a className="underline" href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.
-        Audio excerpt, level adjusted and converted to MP3.
-      </p>
     </section>
   );
 }

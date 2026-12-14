@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { CalculationMethodId, MuezzinId } from '../types/fajr';
+import type { CalculationMethodId, MuezzinId, NearbyPlace } from '../types/fajr';
 
 export interface LockScreenStatus {
   alarmLevel: number;
@@ -29,8 +29,20 @@ interface Voice {
   recitation: boolean;
 }
 
+export interface LocationDiagnostics {
+  androidApi: number;
+  permission: string;
+  location?: string;
+  providers: Record<string, string>;
+  source?: string;
+  lastKnown?: boolean;
+  ageMinutes?: number;
+  elapsedMs: number;
+}
+
 interface FajrCallPlugin {
-  getApproximateLocation(): Promise<{ latitude: number; longitude: number }>;
+  lookupNearbyPlace(options: { latitude: number; longitude: number }): Promise<Partial<NearbyPlace>>;
+  getApproximateLocation(): Promise<{ latitude: number; longitude: number; diagnostics?: LocationDiagnostics }>;
   openSoundSettings(): Promise<void>;
   disableDaily(options: {maximum: boolean; recitation: boolean}): Promise<LockScreenStatus>;
   configureDaily(options: Voice & {
