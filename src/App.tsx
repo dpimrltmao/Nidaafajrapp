@@ -31,6 +31,7 @@ import {
   isNativeAndroid,
   type LockScreenStatus,
 } from './utils/nativeFajrBridge';
+import { AlarmVolumePanel } from './components/AlarmVolumePanel';
 import { TopBar } from './components/TopBar';
 import { FajrHeroCard } from './components/FajrHeroCard';
 import { PrayerScheduleCard } from './components/PrayerScheduleCard';
@@ -106,6 +107,7 @@ export default function App() {
   }, [city]);
 
   useEffect(() => {
+    adhanAudio.gentle = settings.gentle && !settings.maximum;
     savePersistedSettings(settings);
   }, [settings]);
 
@@ -168,8 +170,10 @@ export default function App() {
       callerName: settings.callerName,
       callerSubtitle: settings.callerSubtitle,
       muezzin: settings.muezzin,
+      gentle: settings.gentle,
+      maximum: settings.maximum,
       callback: settings.autoCallbackOnMiss,
-    }) : FajrCall.disableDaily();
+    }) : FajrCall.disableDaily({ maximum: settings.maximum });
     update.then((status) => {
       if (!disposed) setLockScreenStatus(status);
     }).catch((error) => {
@@ -181,7 +185,7 @@ export default function App() {
     return () => { disposed = true; };
   }, [
     androidNative, city, zone, settings.armed, settings.method, settings.offsetMinutes,
-    settings.callerName, settings.callerSubtitle, settings.muezzin, settings.autoCallbackOnMiss,
+    settings.callerName, settings.callerSubtitle, settings.muezzin, settings.gentle, settings.maximum, settings.autoCallbackOnMiss,
   ]);
 
   const refreshNativeStatus = useCallback(async () => {
@@ -251,7 +255,8 @@ export default function App() {
       setCallSeconds(0);
       setFastFajrEndsAt(null);
       setFastFajrSecondsLeft(null);
-      setActiveRingBehavior(settings.ringBehavior);
+      const behavior = !test && settings.offsetMinutes < 0 ? 'phone_then_adhan' : settings.ringBehavior;
+      setActiveRingBehavior(behavior);
       setWebCallPhase('ringing');
 
       adhanAudio.setMuted(false);
@@ -263,11 +268,11 @@ export default function App() {
           // Ignore unsupported vibration
         }
       }
-      adhanAudio.startRinging(settings.ringBehavior, settings.muezzin, (idx) => {
+      adhanAudio.startRinging(behavior, settings.muezzin, (idx) => {
         setActivePhraseIndex(idx);
       });
     },
-    [settings.ringBehavior, settings.muezzin, setWebCallPhase]
+    [settings.offsetMinutes, settings.ringBehavior, settings.muezzin, setWebCallPhase]
   );
 
   // The browser demo uses a foreground timer. Android uses the OS alarm for Fast Fajr.
@@ -362,6 +367,11 @@ export default function App() {
   const startWebAdhan = (answered: boolean) => {
     if (webCall.current.phase !== 'ringing') return;
     webCall.current.answered = answered;
+    if (!webCall.current.test && settings.offsetMinutes < 0) {
+      adhanAudio.stop();
+      setWebCallPhase('quiz');
+      return;
+    }
     setWebCallPhase(answered ? 'connected' : 'quiz');
     setCallSeconds(0);
     setActivePhraseIndex(0);
@@ -437,6 +447,8 @@ export default function App() {
     callerName: settings.callerName,
     callerSubtitle: settings.callerSubtitle,
     muezzin: settings.muezzin,
+    gentle: settings.gentle,
+    maximum: settings.maximum,
   };
 
   const handleStartFastFajr = () => {
@@ -623,6 +635,12 @@ export default function App() {
           </>
         )}
 
+        {androidNative && (activeTab === 'call' || (activeTab === 'schedule' && settings.armed)) && (
+          <AlarmVolumePanel status={lockScreenStatus} maximum={settings.maximum}
+            onChange={maximum => handleUpdateSettings({ maximum })} onTest={handleTestFajrCall}
+            onSettings={() => FajrCall.openSoundSettings().catch(reportNativeError)} />
+        )}
+
         {activeTab === 'call' && (
           <CallSettingsPanel
             settings={settings}
@@ -669,6 +687,7 @@ export default function App() {
 
       <IncomingCallOverlay
         phase={callPhase}
+        early={!webCall.current.test && settings.offsetMinutes < 0}
         settings={settings}
         activeRingBehavior={activeRingBehavior}
         city={city}

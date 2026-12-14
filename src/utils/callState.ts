@@ -8,7 +8,9 @@ export const DEFAULT_SETTINGS: CallSettings = {
   callerSubtitle: 'Dawn Prayer · Adhan',
   offsetMinutes: 0,
   ringBehavior: 'phone_then_adhan',
-  muezzin: 'makkah',
+  muezzin: 'malmo',
+  gentle: false,
+  maximum: false,
   autoCallbackOnMiss: true,
   use24Hour: false,
   method: 'ISNA',
@@ -170,6 +172,9 @@ export function loadPersistedSettings(defaults: Partial<CallSettings> = {}): Cal
       result.method = DEFAULT_SETTINGS.method;
     }
     if (!Number.isInteger(result.offsetMinutes) || result.offsetMinutes < -30 || result.offsetMinutes > 0) result.offsetMinutes = 0;
+    result.maximum = result.maximum === true;
+    result.gentle = result.gentle === true || result.muezzin === 'dawn_chime';
+    result.muezzin = DEFAULT_SETTINGS.muezzin;
     result.armed = result.armed === true;
     return result;
   } catch {

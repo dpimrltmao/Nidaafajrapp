@@ -29,14 +29,18 @@ final class FajrAlarmStorage {
     private static final String[] SLOTS = {DAILY, CALLBACK, TEST};
     private static final long MAX_LATENESS = 120_000;
 
-    record Voice(String name, String subtitle, String muezzin) {
+    record Voice(String name, String subtitle, String muezzin, boolean gentle, boolean early, boolean maximum) {
+        Voice(String name, String subtitle, String muezzin) {
+            this(name, subtitle, muezzin, "dawn_chime".equals(muezzin), false, false);
+        }
+
         Voice {
             if (name == null || name.trim().isEmpty()) name = "Fajr Wake Call";
             if (name.length() > 60) name = name.substring(0, 60);
             if (subtitle == null || subtitle.trim().isEmpty()) subtitle = "Dawn prayer · Adhan";
             if (subtitle.length() > 80) subtitle = subtitle.substring(0, 80);
-            if (!"madinah".equals(muezzin) && !"alaqsa".equals(muezzin)
-                    && !"dawn_chime".equals(muezzin)) muezzin = "makkah";
+            muezzin = "malmo";
+            if (early) subtitle = "Pre-Fajr reminder · Prayer time is later";
         }
     }
 
@@ -49,6 +53,11 @@ final class FajrAlarmStorage {
     private static SharedPreferences prefs(Context context) {
         return context.createDeviceProtectedStorageContext()
             .getSharedPreferences("nidaa_wake_v2", Context.MODE_PRIVATE);
+    }
+
+    // Re-read the current opt-in at delivery, including queued tests and callbacks.
+    static synchronized boolean setMaximum(Context ctx, boolean maximum) {
+        return prefs(ctx).edit().putBoolean("maximum", maximum).commit();
     }
 
     static synchronized void disableDaily(Context ctx) {
@@ -81,7 +90,7 @@ final class FajrAlarmStorage {
             .putString("lat", Double.toString(latitude)).putString("lon", Double.toString(longitude))
             .putString("zone", zone).putString("method", method).putInt("offset", offset)
             .putString("name", voice.name()).putString("subtitle", voice.subtitle()).putString("muezzin", voice.muezzin())
-            .putBoolean("callback", callback).commit();
+            .putBoolean("maximum", voice.maximum()).putBoolean("gentle", voice.gentle()).putBoolean("callback", callback).commit();
         if (!saved) return false;
         cancelLegacy(ctx);
         if (changed) cancel(ctx, DAILY);
@@ -130,7 +139,9 @@ final class FajrAlarmStorage {
             TimeZone.getTimeZone(p.getString("zone", "UTC")), p.getString("method", "ISNA"),
             p.getInt("offset", 0), p.getString("lastDate", ""));
         if (occurrence == null) return;
-        Voice voice = new Voice(p.getString("name", ""), p.getString("subtitle", ""), p.getString("muezzin", "makkah"));
+        String id = p.getString("muezzin", "");
+        Voice voice = new Voice(p.getString("name", ""), p.getString("subtitle", ""), id,
+            p.getBoolean("gentle", "dawn_chime".equals(id)), p.getInt("offset", 0) < 0, p.getBoolean("maximum", false));
         boolean callback = p.getBoolean("callback", false);
         Alarm previous = read(p, DAILY);
         if (previous != null && previous.at() <= now && now - previous.at() <= MAX_LATENESS && !restore) {
@@ -189,6 +200,8 @@ final class FajrAlarmStorage {
                 .putLong(slot + "At", alarm.at()).putString(slot + "Date", alarm.date())
                 .putString(slot + "Name", alarm.voice().name()).putString(slot + "Subtitle", alarm.voice().subtitle())
                 .putString(slot + "Voice", alarm.voice().muezzin())
+                .putBoolean(slot + "Gentle", alarm.voice().gentle())
+                .putBoolean(slot + "Early", alarm.voice().early())
                 .putBoolean(slot + "Callback", alarm.callback()).commit();
             if (saved) {
                 if (previous != null && !previous.id().equals(alarm.id())) remove(ctx, previous);
@@ -240,8 +253,11 @@ final class FajrAlarmStorage {
     private static Alarm read(SharedPreferences p, String slot) {
         String id = p.getString(slot + "Id", null);
         if (id == null) return null;
+        String voice = p.getString(slot + "Voice", "");
         return new Alarm(id, slot, p.getLong(slot + "At", 0), p.getString(slot + "Date", ""),
-            new Voice(p.getString(slot + "Name", ""), p.getString(slot + "Subtitle", ""), p.getString(slot + "Voice", "")),
+            new Voice(p.getString(slot + "Name", ""), p.getString(slot + "Subtitle", ""), voice,
+                p.getBoolean(slot + "Gentle", "dawn_chime".equals(voice)),
+                p.getBoolean(slot + "Early", !TEST.equals(slot) && p.getInt("offset", 0) < 0), p.getBoolean("maximum", false)),
             p.getBoolean(slot + "Callback", false));
     }
 

@@ -46,6 +46,7 @@ public class FajrCallPlugin extends Plugin {
 
     @PluginMethod
     public void disableDaily(PluginCall call) {
+        FajrAlarmStorage.setMaximum(getContext(), call.getBoolean("maximum", false));
         FajrAlarmStorage.disableDaily(getContext());
         call.resolve(status());
     }
@@ -124,7 +125,8 @@ public class FajrCallPlugin extends Plugin {
 
     private FajrAlarmStorage.Voice voice(PluginCall call) {
         return new FajrAlarmStorage.Voice(
-            call.getString("callerName"), call.getString("callerSubtitle"), call.getString("muezzin"));
+            call.getString("callerName"), call.getString("callerSubtitle"), call.getString("muezzin"),
+            call.getBoolean("gentle", false), call.getInt("offsetMinutes", 0) < 0, call.getBoolean("maximum", false));
     }
 
     @Override protected void handleOnResume() {
@@ -149,6 +151,7 @@ public class FajrCallPlugin extends Plugin {
             channelHigh = channelEnabled && channel.getImportance() >= NotificationManager.IMPORTANCE_HIGH;
         }
         JSObject result = new JSObject();
+        WakeAudio.status(ctx, result);
         result.put("notificationsGranted", NotificationManagerCompat.from(ctx).areNotificationsEnabled() && channelEnabled);
         result.put("channelHigh", channelHigh);
         result.put("fullScreenAllowed", Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent());
@@ -323,6 +326,12 @@ public class FajrCallPlugin extends Plugin {
 
     @PermissionCallback
     private void afterPermission(PluginCall call) {
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openSoundSettings(PluginCall call) {
+        openSettings(new Intent(Settings.ACTION_SOUND_SETTINGS));
         call.resolve();
     }
 

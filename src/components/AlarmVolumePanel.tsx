@@ -1,0 +1,36 @@
+import type { LockScreenStatus } from '../utils/nativeFajrBridge';
+
+interface Props {
+  status: LockScreenStatus | null;
+  maximum: boolean;
+  onChange: (enabled: boolean) => void;
+  onTest: () => void;
+  onSettings: () => void;
+}
+
+export function AlarmVolumePanel({ status, maximum, onChange, onTest, onSettings }: Props) {
+  const known = status && !status.volumeUnavailable && status.alarmMax > 0 && status.alarmLevel >= 0;
+  return <section className="mx-auto max-w-4xl space-y-3 rounded-2xl border border-white/10 bg-[#121824] p-5 text-sm">
+    <div className="flex flex-wrap justify-between gap-2">
+      <h2 className="font-display text-lg font-semibold">Alarm volume</h2>
+      <span className="font-mono" aria-live="polite">{known ? status.alarmLevel + ' / ' + status.alarmMax : 'Level unavailable'}</span>
+    </div>
+    <label className="flex items-center gap-3 min-h-11 font-semibold">
+      <input type="checkbox" className="size-5 accent-[#E2A856]" checked={maximum} onChange={event => onChange(event.target.checked)}/>
+      Maximum Wake-Up Volume
+    </label>
+    <p className="text-[#CBD3E1]">Use the bundled ring and request the highest permitted alarm level during calls and tests. No fade-in. Nidaa tries to restore your level afterward unless you change it.</p>
+    <div role="status" className="space-y-1 text-[#FDE68A]">
+      {!known && <p>Check Android sound settings before relying on this alarm.</p>}
+      {known && status.alarmLevel * 2 < status.alarmMax && <p>Alarm volume is low or muted. Test it before bed.</p>}
+      {status?.fixedVolume && <p>This device has fixed volume. Android controls the level.</p>}
+      {status && status.interruptionFilter !== 1 && <p>Check Do Not Disturb. It may silence alarms.</p>}
+      {status?.externalOutput && <p>External audio connected. Check Bluetooth and headphones before testing.</p>}
+      <p>Routing, device limits and Do Not Disturb may affect loudness. Remove headphones before testing.</p>
+    </div>
+    <div className="flex gap-4 flex-wrap">
+      <button className="min-h-11 rounded-xl bg-[#E2A856] text-[#0B0F17] px-4 font-semibold" onClick={onTest}>Test alarm volume</button>
+      <button className="min-h-11 text-[#E2A856]" onClick={onSettings}>Sound settings</button>
+    </div>
+  </section>;
+}

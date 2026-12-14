@@ -129,7 +129,8 @@ public class FajrCallActivity extends Activity {
         });
         scroll.addView(content);
 
-        label(content, alarm.test() ? "NIDAA • TEST CALL" : "NIDAA • FAJR ALARM", 14, GOLD, 0);
+        label(content, alarm.test() ? "NIDAA • TEST CALL" :
+            alarm.voice().early() ? "NIDAA • PRE-FAJR REMINDER" : "NIDAA • FAJR ALARM", 14, GOLD, 0);
         identity = column(content);
         ImageView avatar = new ImageView(this);
         avatar.setImageResource(android.R.drawable.ic_menu_call);
@@ -154,6 +155,8 @@ public class FajrCallActivity extends Activity {
         answer.setOnClickListener(view -> FajrCallService.act(sessionId, FajrCallService.ANSWER));
         decline = button(content, getString(R.string.fajr_decline), Color.rgb(123, 42, 54), 12);
         decline.setOnClickListener(view -> FajrCallService.act(sessionId, FajrCallService.DECLINE));
+        button(content, "Stop alarm", Color.rgb(49, 61, 77), 12)
+            .setOnClickListener(view -> FajrCallService.act(sessionId, FajrCallService.STOP));
         quiz = column(content);
         quizPrompt = label(quiz, "", 26, GOLD, 20);
         quizFeedback = label(quiz, "", 15, Color.rgb(252, 165, 165), 10);

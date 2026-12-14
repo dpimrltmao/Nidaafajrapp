@@ -8,7 +8,7 @@ export type CalculationMethodId =
 
 export type AsrMethod = 'SHAFI' | 'HANAFI';
 
-export type MuezzinId = 'makkah' | 'madinah' | 'alaqsa' | 'dawn_chime';
+export type MuezzinId = 'malmo';
 
 export type RingBehavior = 'phone_then_adhan' | 'direct_adhan';
 
@@ -31,6 +31,8 @@ export interface CallSettings {
   offsetMinutes: number; // 0 = exact Fajr, -10 = 10 min before Fajr
   ringBehavior: RingBehavior;
   muezzin: MuezzinId;
+  gentle: boolean;
+  maximum: boolean;
   autoCallbackOnMiss: boolean;
   use24Hour: boolean;
   method: CalculationMethodId;

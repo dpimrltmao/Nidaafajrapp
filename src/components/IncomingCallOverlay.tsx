@@ -16,6 +16,7 @@ import { createWakeChallenge, verifyWakeChallenge, type WakeChallenge } from '..
 
 interface IncomingCallOverlayProps {
   phase: CallPhase;
+  early: boolean;
   settings: CallSettings;
   activeRingBehavior?: RingBehavior;
   city: CityLocation | null;
@@ -36,7 +37,7 @@ interface IncomingCallOverlayProps {
 }
 
 export function IncomingCallOverlay({
-  phase,
+  phase, early,
   settings,
   activeRingBehavior,
   city,
@@ -142,7 +143,7 @@ export function IncomingCallOverlay({
 
         <p className="mt-5 text-xs font-medium tracking-wide text-[#E2A856]">
           {phase === 'ringing'
-            ? (activeRingBehavior ?? settings.ringBehavior) === 'direct_adhan'
+            ? early ? 'Pre-Fajr reminder · Prayer time is later' : (activeRingBehavior ?? settings.ringBehavior) === 'direct_adhan'
               ? 'Incoming Call · Fajr Adhan Playing'
               : 'Incoming Audio Call · Answer to hear Adhan'
             : phase === 'quiz' ? 'Confirm you’re awake' : 'Call Connected · Fajr Adhan'}
@@ -153,9 +154,9 @@ export function IncomingCallOverlay({
         </h2>
 
         <p className="mt-1.5 text-sm text-[#9BA5B7]">
-          {settings.callerSubtitle}
+          {early ? 'Early wake-up' : settings.callerSubtitle}
           <span aria-hidden="true" className="mx-2 text-white/30">·</span>
-          <span>{muezzin.name}</span>
+          {!early && <span>{muezzin.name}</span>}
         </p>
 
         {phase === 'connected' && (

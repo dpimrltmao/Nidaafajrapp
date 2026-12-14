@@ -220,6 +220,10 @@ export function CallSettingsPanel({
           </div>
         </div>
 
+        {settings.offsetMinutes < 0 && <p className="text-sm text-[#E2A856]">
+          Pre-Fajr reminder only. The early call rings without the Adhan. Choose At Fajr for the prayer-time call.
+        </p>}
+
         {/* Safeguards */}
         <div className="divide-y divide-white/8 border-t border-white/8 pt-2">
           {isAndroidNative && (
