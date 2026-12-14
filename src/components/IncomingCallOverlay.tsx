@@ -16,10 +16,11 @@ import { createWakeChallenge, verifyWakeChallenge, type WakeChallenge } from '..
 
 interface IncomingCallOverlayProps {
   phase: CallPhase;
+  early: boolean;
   settings: CallSettings;
   activeRingBehavior?: RingBehavior;
-  city: CityLocation;
-  fajrTime: Date;
+  city: CityLocation | null;
+  fajrTime?: Date;
   now: Date;
   activePhraseIndex: number;
   callSeconds: number;
@@ -36,7 +37,7 @@ interface IncomingCallOverlayProps {
 }
 
 export function IncomingCallOverlay({
-  phase,
+  phase, early,
   settings,
   activeRingBehavior,
   city,
@@ -76,8 +77,8 @@ export function IncomingCallOverlay({
   const currentPhrase = FAJR_ADHAN_PHRASES[activePhraseIndex] ?? FAJR_ADHAN_PHRASES[0];
   const mins = String(Math.floor(callSeconds / 60)).padStart(2, '0');
   const secs = String(callSeconds % 60).padStart(2, '0');
-  const formattedLocalNow = formatPrayerTime(now, city.timeZone, settings.use24Hour);
-  const formattedFajr = formatPrayerTime(fajrTime, city.timeZone, settings.use24Hour);
+  const formattedLocalNow = formatPrayerTime(now, city?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, settings.use24Hour);
+  const formattedFajr = city && fajrTime && formatPrayerTime(fajrTime, city.timeZone, settings.use24Hour);
 
   const handleSlideChange = (val: number) => {
     setSlideValue(val);
@@ -105,7 +106,7 @@ export function IncomingCallOverlay({
       <div className="relative z-10 mx-auto w-full max-w-md flex items-center justify-between text-xs text-[#9BA5B7]">
         <span className="font-mono tabular-nums">{formattedLocalNow}</span>
         <span>
-          {city.name} · Fajr {formattedFajr}
+          {city ? city.name + ' · Fajr ' + formattedFajr : 'Test call'}
         </span>
       </div>
 
@@ -142,7 +143,7 @@ export function IncomingCallOverlay({
 
         <p className="mt-5 text-xs font-medium tracking-wide text-[#E2A856]">
           {phase === 'ringing'
-            ? (activeRingBehavior ?? settings.ringBehavior) === 'direct_adhan'
+            ? early ? 'Pre-Fajr reminder · Prayer time is later' : (activeRingBehavior ?? settings.ringBehavior) === 'direct_adhan'
               ? 'Incoming Call · Fajr Adhan Playing'
               : 'Incoming Audio Call · Answer to hear Adhan'
             : phase === 'quiz' ? 'Confirm you’re awake' : 'Call Connected · Fajr Adhan'}
@@ -153,9 +154,9 @@ export function IncomingCallOverlay({
         </h2>
 
         <p className="mt-1.5 text-sm text-[#9BA5B7]">
-          {settings.callerSubtitle}
+          {early ? 'Early wake-up' : settings.callerSubtitle}
           <span aria-hidden="true" className="mx-2 text-white/30">·</span>
-          <span>{muezzin.name}</span>
+          {!early && <span>{muezzin.name}</span>}
         </p>
 
         {phase === 'connected' && (

@@ -8,7 +8,7 @@ export type CalculationMethodId =
 
 export type AsrMethod = 'SHAFI' | 'HANAFI';
 
-export type MuezzinId = 'makkah' | 'madinah' | 'alaqsa' | 'dawn_chime';
+export type MuezzinId = 'malmo';
 
 export type RingBehavior = 'phone_then_adhan' | 'direct_adhan';
 
@@ -20,6 +20,8 @@ export interface CityLocation {
   longitude: number;
   timeZone: string;
   isGps?: boolean;
+  region?: string;
+  confirmed?: boolean;
 }
 
 export interface CallSettings {
@@ -29,6 +31,9 @@ export interface CallSettings {
   offsetMinutes: number; // 0 = exact Fajr, -10 = 10 min before Fajr
   ringBehavior: RingBehavior;
   muezzin: MuezzinId;
+  gentle: boolean;
+  maximum: boolean;
+  recitation: boolean;
   autoCallbackOnMiss: boolean;
   use24Hour: boolean;
   method: CalculationMethodId;
@@ -38,6 +43,7 @@ export interface CallSettings {
 export type PrayerName = 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha';
 
 export interface DailyPrayerTimes {
+  estimate?: 'polar' | 'seventh';
   dateKey: string; // YYYY-MM-DD in location's timezone
   fajr: Date;
   sunrise: Date;

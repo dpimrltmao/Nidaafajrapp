@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -52,11 +55,17 @@ jobs:
           npm run build
           npx cap sync android
 
+      - name: Browser regressions for Closed Test 2
+        if: github.ref == 'refs/heads/release/closed-test-2-fixes'
+        env:
+          CHROMIUM_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: node --test tests/fast-fajr-navigation.test.cjs
+
       - name: Build Debug APK
         working-directory: android
         env:
-          VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 1.0.${{ github.run_number }}
+          VERSION_CODE: ${{ github.ref == 'refs/heads/release/closed-test-2-fixes' && '27' || github.run_number }}
+          VERSION_NAME: 1.0.${{ github.ref == 'refs/heads/release/closed-test-2-fixes' && '27' || github.run_number }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug testDebugUnitTest --no-daemon
@@ -66,6 +75,30 @@ jobs:
         with:
           name: Nidaa-Fajr-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Package unsigned Closed Test 2 bundle for local signing
+        if: github.ref == 'refs/heads/release/closed-test-2-fixes'
+        working-directory: android
+        env:
+          VERSION_CODE: '27'
+          VERSION_NAME: '1.0.27'
+        run: |
+          bash gradlew :app:bundleRelease :app:assembleDebugAndroidTest --no-daemon
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          export BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool.jar"
+          curl --fail --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o "$BUNDLETOOL_JAR"
+          echo "675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  $BUNDLETOOL_JAR" | sha256sum -c -
+          (cd .. && bash scripts/check-release.sh)
+          cp "$bundle" Nidaa-Fajr-1.0.27-unsigned.aab
+
+      - name: Upload unsigned bundle
+        if: github.ref == 'refs/heads/release/closed-test-2-fixes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nidaa-Fajr-1.0.27-unsigned
+          path: android/Nidaa-Fajr-1.0.27-unsigned.aab
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Build Signed Production APK & App Bundle (AAB)
         if: github.ref == 'refs/heads/main'
@@ -103,3 +136,48 @@ jobs:
         with:
           name: Nidaa-Fajr-release-aab
           path: android/app/build/outputs/bundle/release/app-release.aab
+
+  instrumentation:
+    if: github.ref == 'refs/heads/release/closed-test-2-fixes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prepare test build and hosted emulator
+        run: |
+          bun install --frozen-lockfile
+          npm run cap:sync
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          cd android
+          VERSION_CODE=27 VERSION_NAME=1.0.27 bash gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Check out the code 23 source for an in-place debug upgrade
+        uses: actions/checkout@v4
+        with:
+          ref: 41526f86d5fc55c004b04c6f8b90509e6e6cdb1b
+          path: qa-baseline
+          persist-credentials: false
+      - name: Build the baseline locally on the same runner without publishing it
+        working-directory: qa-baseline
+        run: |
+          bun install --frozen-lockfile
+          npm run cap:sync
+          cd android
+          VERSION_CODE=23 VERSION_NAME=1.0.23 bash gradlew :app:assembleDebug
+      - name: Run device tests on a clean API 35 emulator
+        uses: reactivecircus/android-emulator-runner@69c8581131285561115a2e413eb0037446bdc2d6 # v2.35.0
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/test-emulator.sh

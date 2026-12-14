@@ -2,6 +2,12 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { CalculationMethodId, MuezzinId } from '../types/fajr';
 
 export interface LockScreenStatus {
+  alarmLevel: number;
+  alarmMax: number;
+  fixedVolume: boolean;
+  interruptionFilter: number;
+  externalOutput: boolean;
+  volumeUnavailable?: boolean;
   notificationsGranted: boolean;
   channelHigh: boolean;
   exactAlarmAllowed: boolean;
@@ -18,12 +24,18 @@ interface Voice {
   callerName: string;
   callerSubtitle: string;
   muezzin: MuezzinId;
+  gentle: boolean;
+  maximum: boolean;
+  recitation: boolean;
 }
 
 interface FajrCallPlugin {
   getApproximateLocation(): Promise<{ latitude: number; longitude: number }>;
+  openSoundSettings(): Promise<void>;
+  disableDaily(options: {maximum: boolean; recitation: boolean}): Promise<LockScreenStatus>;
   configureDaily(options: Voice & {
     enabled: boolean;
+    locationConfirmed: true;
     latitude: number;
     longitude: number;
     timeZone: string;

@@ -38,6 +38,7 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 public class FajrCallService extends Service {
+    static final String STOP = "com.nidaa.fajr.STOP";
     static final String ANSWER = "com.nidaa.fajr.ANSWER";
     static final String DECLINE = "com.nidaa.fajr.DECLINE";
     static final String CHANNEL = "nidaa_fajr_alarm_v3";
@@ -60,6 +61,7 @@ public class FajrCallService extends Service {
     private boolean adhanPlaying;
     private int latestStartId;
     private MediaPlayer player;
+    private WakeAudio audioSession;
     private Vibrator vibrator;
     private PowerManager.WakeLock wakeLock;
     private PowerManager.WakeLock stepWakeLock;
@@ -118,6 +120,11 @@ public class FajrCallService extends Service {
             ? current.session : null;
     }
 
+    static boolean playing(String id, boolean adhan) {
+        return active(id) != null && current.adhanPlaying == adhan && current.player != null
+            && current.player.isPlaying() && current.player.getCurrentPosition() > 0;
+    }
+
     static FajrWakeSession wakeSession(String id) {
         return active(id) == null ? null : current.wakeSession;
     }
@@ -130,6 +137,10 @@ public class FajrCallService extends Service {
     static void unobserve(Runnable listener) { listeners.remove(listener); }
 
     static void act(String id, String action) {
+        if (active(id) != null && STOP.equals(action)) {
+            current.finishSession(false);
+            return;
+        }
         if (active(id) == null || (!ANSWER.equals(action) && !DECLINE.equals(action))) return;
         FajrCallService service = current;
         if (service.wakeSession.beginAdhan(ANSWER.equals(action))) service.startAdhan();
@@ -137,7 +148,10 @@ public class FajrCallService extends Service {
 
     static void selectAnswer(String id, int choice) {
         if (active(id) == null || current.wakeSession.phase() != FajrWakeSession.Phase.QUIZ) return;
-        if (current.wakeSession.select(choice)) current.updateNotification();
+        if (current.wakeSession.select(choice)) {
+            if (current.wakeSession.phase() == FajrWakeSession.Phase.WALK) current.startWalk();
+            else current.updateNotification();
+        }
         notifyObservers();
     }
 
@@ -201,7 +215,7 @@ public class FajrCallService extends Service {
             clearSession();
         }
         session = next;
-        wakeSession = new FajrWakeSession(new Random());
+        wakeSession = new FajrWakeSession(new Random(), session.voice().recitation());
         sensors = getSystemService(SensorManager.class);
         stepSensor = FajrStepSensors.find(sensors);
         stepAvailability = FajrStepSensors.availability(this, stepSensor);
@@ -217,6 +231,12 @@ public class FajrCallService extends Service {
         PowerManager pm = getSystemService(PowerManager.class);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nidaa:WakeCall");
         wakeLock.acquire(RING_LIMIT + ADHAN_LIMIT + 5_000);
+        audioSession = new WakeAudio(this, handler, session.voice().maximum(), this::audioInterrupted);
+        if (!audioSession.start(ALARM_AUDIO)) {
+            releaseAudio();
+            android.widget.Toast.makeText(this, "Android denied audio focus. Vibration only.",
+                android.widget.Toast.LENGTH_LONG).show();
+        }
         ring();
         handler.postDelayed(ringTimeout, RING_LIMIT);
         if (intent.getBooleanExtra("openNow", false)) {
@@ -250,7 +270,8 @@ public class FajrCallService extends Service {
         FajrWakeSession.Phase phase = wakeSession.phase();
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_call)
-            .setContentTitle(session.test() ? "Nidaa · Test Call" : "Nidaa · Fajr wake-up")
+            .setContentTitle(session.test() ? "Nidaa · Test Call" :
+                session.voice().early() ? "Nidaa · Pre-Fajr reminder" : "Nidaa · Fajr wake-up")
             .setContentText(switch (phase) {
                 case RINGING -> "Incoming wake-up call";
                 case QUIZ -> "Solve the maths quiz";
@@ -274,6 +295,8 @@ public class FajrCallService extends Service {
         } else {
             builder.addAction(android.R.drawable.ic_menu_view, "Open wake-up", open);
         }
+        builder.addAction(android.R.drawable.ic_media_pause, "Stop alarm",
+            PendingIntent.getActivity(this, 0, activityIntent().setAction(STOP), FLAGS));
         return builder.build();
     }
 
@@ -281,7 +304,8 @@ public class FajrCallService extends Service {
     private void ring() {
         // The settings URI lets MediaPlayer resolve Android's cached copy of the selected incoming ringtone.
         Uri ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-        if (!play(0, true, ringtone, this::playBundledRingtone)) playBundledRingtone();
+        if (audioSession != null && (session.voice().maximum()
+                || !play(0, true, ringtone, this::playBundledRingtone))) playBundledRingtone();
         if (Build.VERSION.SDK_INT >= 31) {
             VibratorManager manager = getSystemService(VibratorManager.class);
             vibrator = manager != null ? manager.getDefaultVibrator() : null;
@@ -324,18 +348,17 @@ public class FajrCallService extends Service {
                 Log.w("NidaaAlarm", "Could not enable foreground step tracking", exception);
             }
         }
-        int audio = switch (session.voice().muezzin()) {
-            case "madinah" -> R.raw.adhan_madinah;
-            case "alaqsa", "dawn_chime" -> R.raw.adhan_fajr;
-            default -> R.raw.adhan_makkah;
-        };
-        if (!play(audio, false, null, this::adhanFinished)) {
+        // Early calls are reminders only. Never announce prayer time in advance.
+        if (audioSession != null) audioSession.checkLevel();
+        if (session.voice().early() || audioSession == null) {
+            adhanPlaying = false;
+        } else if (!play(0, false, null, this::adhanFinished)) {
             android.widget.Toast.makeText(this, "Unable to play the bundled Adhan.", android.widget.Toast.LENGTH_LONG).show();
         } else {
             adhanPlaying = true;
             handler.postDelayed(adhanLimit, ADHAN_LIMIT);
         }
-        if (adhanPlaying && "dawn_chime".equals(session.voice().muezzin())) {
+        if (adhanPlaying && !session.voice().maximum() && session.voice().gentle()) {
             MediaPlayer fading = player;
             fading.setVolume(0.1f, 0.1f);
             for (int step = 1; step <= 8; step++) {
@@ -410,7 +433,7 @@ public class FajrCallService extends Service {
     private void adhanFinished() {
         if (session == null) return;
         handler.removeCallbacks(adhanLimit);
-        stopAudio();
+        releaseAudio();
         releaseWakeLock();
         if (closeAfterAdhan) {
             finishSession(false);
@@ -436,7 +459,7 @@ public class FajrCallService extends Service {
     }
 
     private void playAlarmSoundFallback() {
-        play(0, true, Settings.System.DEFAULT_ALARM_ALERT_URI, null);
+        if (!play(0, true, Settings.System.DEFAULT_ALARM_ALERT_URI, this::releaseAudio)) releaseAudio();
     }
 
     private boolean play(int audio, boolean looping, Uri soundUri, Runnable onError) {
@@ -446,7 +469,9 @@ public class FajrCallService extends Service {
             if (soundUri != null) {
                 candidate.setDataSource(this, soundUri);
             } else {
-                try (android.content.res.AssetFileDescriptor file = getResources().openRawResourceFd(audio)) {
+                try (android.content.res.AssetFileDescriptor file = audio == 0
+                        ? getAssets().openFd("public/audio/malmo.mp3")
+                        : getResources().openRawResourceFd(audio)) {
                     candidate.setDataSource(file.getFileDescriptor(), file.getStartOffset(), file.getLength());
                 }
             }
@@ -463,15 +488,30 @@ public class FajrCallService extends Service {
                 }
                 return true;
             });
+            candidate.addOnRoutingChangedListener((android.media.AudioRouting.OnRoutingChangedListener)
+                router -> { if (player == candidate) WakeAudio.reportRoute(candidate); }, handler);
             candidate.prepare();
             candidate.start();
             player = candidate;
+            WakeAudio.reportRoute(candidate);
             return true;
         } catch (Exception exception) {
             candidate.release();
             Log.w("NidaaAlarm", "Could not play wake-up audio", exception);
             return false;
         }
+    }
+
+    private void audioInterrupted() {
+        if (session == null) return;
+        if (adhanPlaying) adhanFinished();
+        else releaseAudio(); // Keep the vibration and Stop controls until ring timeout.
+    }
+
+    private void releaseAudio() {
+        stopAudio();
+        if (audioSession != null) audioSession.close();
+        audioSession = null;
     }
 
     private void stopAudio() {
@@ -511,7 +551,7 @@ public class FajrCallService extends Service {
     private void clearSession() {
         handler.removeCallbacksAndMessages(null);
         if (vibrator != null) vibrator.cancel();
-        stopAudio();
+        releaseAudio();
         releaseWakeLock();
         stopStepTracking();
         stepForeground = false;

@@ -6,38 +6,15 @@ export interface MuezzinProfile {
   maqam: string;
   origin: string;
   audioUrl: string;
-  fadeInSeconds?: number;
 }
 
 export const MUEZZIN_PROFILES: Record<MuezzinId, MuezzinProfile> = {
-  makkah: {
-    id: 'makkah',
-    name: 'Makkah Al-Haram Style',
-    maqam: 'Full Adhan Recitation',
-    origin: 'Resonant & Commanding',
-    audioUrl: '/audio/adhan-makkah.mp3',
-  },
-  madinah: {
-    id: 'madinah',
-    name: 'Madinah Al-Nabawi Style',
-    maqam: 'Full Adhan Recitation',
-    origin: 'Warm & Contemplative',
-    audioUrl: '/audio/adhan-madinah.mp3',
-  },
-  alaqsa: {
-    id: 'alaqsa',
-    name: 'Traditional Fajr Adhan',
-    maqam: 'Includes As-salatu khayrun minan-nawm',
-    origin: 'Dawn Recitation',
-    audioUrl: '/audio/adhan-fajr.mp3',
-  },
-  dawn_chime: {
-    id: 'dawn_chime',
-    name: 'Gentle Dawn Fade-In',
-    maqam: 'Fajr Adhan · Soft Start',
-    origin: 'Gradual Volume Wake',
-    audioUrl: '/audio/adhan-fajr.mp3',
-    fadeInSeconds: 4,
+  malmo: {
+    id: 'malmo',
+    name: 'Malmö Mosque',
+    maqam: 'Fajr Adhan',
+    origin: 'Islamic Center Malmö',
+    audioUrl: '/audio/malmo.mp3',
   },
 };
 
@@ -123,6 +100,7 @@ class AdhanAudioEngine {
   private primedMuezzin: MuezzinId | null = null;
   private fadeTimer: number | null = null;
 
+  gentle = false;
   private muted = false;
   private speakerphone = true;
 
@@ -317,10 +295,10 @@ class AdhanAudioEngine {
     onPhrase?.(0);
 
     const targetVol = this.getTargetAdhanVolume();
-    if (profile.fadeInSeconds && profile.fadeInSeconds > 0 && !this.muted) {
+    if (this.gentle && !this.muted) {
       audio.volume = 0.08;
       const steps = 20;
-      const stepMs = (profile.fadeInSeconds * 1000) / steps;
+      const stepMs = 4000 / steps;
       let step = 0;
       this.fadeTimer = window.setInterval(() => {
         step += 1;
@@ -341,9 +319,8 @@ class AdhanAudioEngine {
 
     audio.addEventListener('timeupdate', () => {
       if (!audio.duration || !Number.isFinite(audio.duration)) return;
-      const progress = Math.min(0.999, Math.max(0, audio.currentTime / audio.duration));
-      const idx = Math.floor(progress * FAJR_ADHAN_PHRASES.length);
-      onPhrase?.(idx);
+      const starts = [0, 30.9, 72.4, 112.6, 151.1, 188.2, 197.1, 209.5, 222.9];
+      onPhrase?.(starts.filter(start => start <= audio.currentTime).length - 1);
     });
 
     audio.addEventListener('ended', () => {

@@ -1,14 +1,17 @@
 import type { CallSettings, CityLocation, WakeLogEntry } from '../types/fajr';
-import { DEFAULT_CITY } from '../data/cities';
+import { coordinateLocation, validLocation } from '../data/cities';
 import { getLocalDateParts } from './prayerTimes';
 
 export const DEFAULT_SETTINGS: CallSettings = {
-  armed: true,
+  armed: false,
   callerName: 'Fajr Wake Call',
   callerSubtitle: 'Dawn Prayer · Adhan',
   offsetMinutes: 0,
   ringBehavior: 'phone_then_adhan',
-  muezzin: 'makkah',
+  muezzin: 'malmo',
+  gentle: false,
+  maximum: false,
+  recitation: true,
   autoCallbackOnMiss: true,
   use24Hour: false,
   method: 'ISNA',
@@ -133,23 +136,24 @@ const STORAGE_KEYS = {
   logs: 'nidaa_logs_v1',
 };
 
-export function loadPersistedCity(): CityLocation {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.city);
-    if (!raw) return DEFAULT_CITY;
-    const parsed = JSON.parse(raw) as CityLocation;
-    if (
-      typeof parsed?.name === 'string' &&
-      typeof parsed?.latitude === 'number' &&
-      typeof parsed?.longitude === 'number' &&
-      typeof parsed?.timeZone === 'string'
-    ) {
-      return parsed;
-    }
-  } catch {
-    // Ignore malformed localStorage
+export function migrateCity(city: CityLocation | null): CityLocation | null {
+  if (!city || typeof city.name !== 'string' || !city.name.trim() ||
+      typeof city.country !== 'string' || !validLocation(city.latitude, city.longitude, city.timeZone)) return null;
+  // v1 auto-saved New York even when the picker was never opened. Retain it for explicit review.
+  const legacyDefault = city.latitude === 40.7128 && city.longitude === -74.006 &&
+    city.timeZone === 'America/New_York' && !city.isGps;
+  const confirmed = city.confirmed === true || (city.confirmed === undefined && !legacyDefault);
+  if (city.isGps) {
+    const coordinates = coordinateLocation(String(city.latitude), String(city.longitude), city.timeZone, true);
+    return coordinates && { ...coordinates, confirmed };
   }
-  return DEFAULT_CITY;
+  return { ...city, confirmed };
+}
+
+export function loadPersistedCity(): CityLocation | null {
+  try {
+    return migrateCity(JSON.parse(window.localStorage.getItem(STORAGE_KEYS.city) ?? 'null'));
+  } catch { return null; }
 }
 
 export function savePersistedCity(city: CityLocation): void {
@@ -164,7 +168,17 @@ export function loadPersistedSettings(defaults: Partial<CallSettings> = {}): Cal
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.settings);
     if (!raw) return { ...DEFAULT_SETTINGS, ...defaults };
-    return { ...DEFAULT_SETTINGS, ...defaults, ...JSON.parse(raw) };
+    const result = { ...DEFAULT_SETTINGS, ...defaults, ...JSON.parse(raw) };
+    if (!['ISNA', 'MWL', 'UMM_AL_QURA', 'EGYPTIAN', 'KARACHI', 'DUBAI_AWQAF'].includes(result.method)) {
+      result.method = DEFAULT_SETTINGS.method;
+    }
+    if (!Number.isInteger(result.offsetMinutes) || result.offsetMinutes < -30 || result.offsetMinutes > 0) result.offsetMinutes = 0;
+    result.recitation = result.recitation !== false;
+    result.maximum = result.maximum === true;
+    result.gentle = result.gentle === true || result.muezzin === 'dawn_chime';
+    result.muezzin = DEFAULT_SETTINGS.muezzin;
+    result.armed = result.armed === true;
+    return result;
   } catch {
     return { ...DEFAULT_SETTINGS, ...defaults };
   }

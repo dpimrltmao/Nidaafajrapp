@@ -24,6 +24,8 @@ public class FajrAlarmStorageTest {
         String callback = FajrAlarmStorage.CALLBACK;
         long now = System.currentTimeMillis();
         try {
+            assertTrue(FajrAlarmStorage.configure(context, true, 52.6386, -1.13169,
+                "Europe/London", "MWL", 0, voice, true));
             assertTrue(FajrAlarmStorage.schedule(context, daily, now + 360_000, "2026-12-02", voice, false));
             assertTrue(FajrAlarmStorage.schedule(context, test, now + 60_000, "", voice, false));
             assertTrue(FajrAlarmStorage.schedule(context, callback, now + 120_000, "2026-12-01", voice, false));
@@ -33,10 +35,41 @@ public class FajrAlarmStorageTest {
             assertEquals(now + 120_000, FajrAlarmStorage.scheduledAt(context, callback));
             assertEquals(0, FajrAlarmStorage.scheduledAt(context, test));
         } finally {
+            FajrAlarmStorage.disableDaily(context);
             // Run on a fresh test installation so the test never replaces a user's schedule.
             for (String slot : new String[]{daily, test, callback}) {
                 FajrAlarmStorage.cancel(context, slot);
             }
+        }
+    }
+
+    @Test public void locationChangesReplaceDailyAlarmAndRebootChecksConfirmation() {
+        assumeTrue(FajrAlarmStorage.exactAllowed(context));
+        var prefs = context.createDeviceProtectedStorageContext()
+            .getSharedPreferences("nidaa_wake_v2", Context.MODE_PRIVATE);
+        try {
+            FajrAlarmStorage.disableDaily(context);
+            assertTrue(!FajrAlarmStorage.schedule(context, "daily", System.currentTimeMillis() + 60000, "", voice, true));
+            assertTrue(FajrAlarmStorage.configure(context, true, 52.6386, -1.13169,
+                "Europe/London", "MWL", -10, voice, true));
+            long first = FajrAlarmStorage.scheduledAt(context, "daily");
+            assertTrue(first > 0);
+            assertTrue(FajrAlarmStorage.configure(context, true, 51.44083, 5.47778,
+                "Europe/Amsterdam", "MWL", -10, voice, true));
+            long second = FajrAlarmStorage.scheduledAt(context, "daily");
+            assertTrue(second > 0 && second != first);
+            prefs.edit().remove("locationConfirmed").commit();
+            FajrAlarmStorage.reconcile(context, true);
+            assertEquals(second, FajrAlarmStorage.scheduledAt(context, "daily"));
+            prefs.edit().putString("zone", "America/New_York").putString("lat", "40.7128")
+                .putString("lon", "-74.006").commit();
+            FajrAlarmStorage.reconcile(context, true);
+            assertEquals(0, FajrAlarmStorage.scheduledAt(context, "daily"));
+            assertTrue(FajrAlarmStorage.configure(context, true, 40.7128, -74.006,
+                "America/New_York", "MWL", 0, voice, true));
+            assertTrue(FajrAlarmStorage.scheduledAt(context, "daily") > 0);
+        } finally {
+            FajrAlarmStorage.disableDaily(context);
         }
     }
 

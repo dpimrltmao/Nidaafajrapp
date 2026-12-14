@@ -97,11 +97,11 @@ export function FajrHeroCard({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 border-b border-white/8 pb-6">
           <div>
             <p className="text-sm font-medium text-[#9BA5B7]">
-              {isAndroidNative && !lockScreenStatus?.scheduledAtMs
+              {settings.offsetMinutes < 0 ? 'Pre-Fajr reminder' : !settings.armed || (isAndroidNative && !lockScreenStatus?.scheduledAtMs)
                 ? 'Estimated Fajr wake-up time'
                 : 'Next scheduled Fajr wake-up call'}
               {settings.offsetMinutes !== 0 && (
-                <span> ({Math.abs(settings.offsetMinutes)}m before Adhan)</span>
+                <span> ({Math.abs(settings.offsetMinutes)}m before prayer)</span>
               )}
             </p>
             <div className="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-2">
@@ -203,10 +203,10 @@ export function FajrHeroCard({
                 {settings.callerName}
               </p>
               <p className="text-xs text-[#9BA5B7] truncate">
-                {settings.callerSubtitle}
+                {settings.offsetMinutes < 0 ? 'Early reminder' : settings.callerSubtitle}
                 <span aria-hidden="true" className="mx-1.5 text-white/30">·</span>
                 <span>
-                  {isAndroidNative || settings.ringBehavior === 'phone_then_adhan'
+                  {settings.offsetMinutes < 0 ? 'Ringtone only' : isAndroidNative || settings.ringBehavior === 'phone_then_adhan'
                     ? 'Rings like a phone call, Adhan on answer'
                     : 'Plays Adhan immediately'}
                 </span>

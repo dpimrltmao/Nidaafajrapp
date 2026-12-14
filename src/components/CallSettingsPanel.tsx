@@ -110,6 +110,14 @@ export function CallSettingsPanel({
           </button>
         </div>
 
+        {isAndroidNative && (
+          <label className="flex items-center gap-3 min-h-11 text-sm">
+            <input type="checkbox" className="size-5 accent-[#E2A856]" checked={settings.recitation}
+              onChange={event => onUpdateSettings({ recitation: event.target.checked })}/>
+            Surah recitation after the maths challenge
+          </label>
+        )}
+
         {/* Caller Identity */}
         <div className="space-y-3">
           <label
@@ -220,6 +228,10 @@ export function CallSettingsPanel({
           </div>
         </div>
 
+        {settings.offsetMinutes < 0 && <p className="text-sm text-[#E2A856]">
+          Pre-Fajr reminder only. The early call rings without the Adhan. Choose At Fajr for the prayer-time call.
+        </p>}
+
         {/* Safeguards */}
         <div className="divide-y divide-white/8 border-t border-white/8 pt-2">
           {isAndroidNative && (
@@ -264,7 +276,7 @@ export function CallSettingsPanel({
             <section aria-labelledby="walk-setup-heading" className="py-4">
               <h3 id="walk-setup-heading" className="text-sm font-semibold text-[#F4F6FA]">Walk to Wudu</h3>
               <p className="mt-1 text-xs text-[#CBD3E1]">
-                Try the 12-step wake-up before bed. Answer to walk now, or decline to try the quiz and recitation counter first.
+                Try the 12-step wake-up before bed. Answer to walk now, or decline to try the quiz{settings.recitation ? ' and recitation counter' : ''} first.
               </p>
               <p className="mt-2 text-xs text-[#E2A856]">
                 {lockScreenStatus?.stepTracking === 'ready'

@@ -40,29 +40,89 @@ export const GLOBAL_CITIES: CityLocation[] = [
   { id: 'dearborn', name: 'Dearborn', country: 'United States', latitude: 42.3223, longitude: -83.1763, timeZone: 'America/Detroit' },
 ];
 
-export const DEFAULT_CITY = GLOBAL_CITIES[3]; // New York
-
-export function searchCities(query: string): CityLocation[] {
-  const trimmed = query.trim().toLowerCase();
-  if (!trimmed) return GLOBAL_CITIES;
-  return GLOBAL_CITIES.filter(
-    (city) =>
-      city.name.toLowerCase().includes(trimmed) ||
-      city.country.toLowerCase().includes(trimmed)
-  );
+// Do not derive a location from the device clock, IP address or a nearby city.
+export function validLocation(lat: number, lon: number, zone: string): boolean {
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180 ||
+      typeof zone !== 'string' || !/^(UTC|[A-Za-z_]+(\/[A-Za-z0-9_+\-]+)+)$/.test(zone)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch { return false; }
 }
 
-export function findNearestCity(latitude: number, longitude: number): CityLocation {
-  let closest = GLOBAL_CITIES[0];
-  let bestDist = Infinity;
-  for (const city of GLOBAL_CITIES) {
-    const dLat = city.latitude - latitude;
-    const dLon = city.longitude - longitude;
-    const dist = dLat * dLat + dLon * dLon;
-    if (dist < bestDist) {
-      bestDist = dist;
-      closest = city;
+export function coordinateLocation(lat: string, lon: string, zone: string, gps = false): CityLocation | null {
+  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+  if (![lat, lon].every(s => decimal.test(s.trim())) || !validLocation(+lat, +lon, zone.trim())) return null;
+  return {
+    id: [gps ? 'gps' : 'manual', +lat, +lon, zone.trim()].join(':'),
+    latitude: +lat, longitude: +lon, timeZone: zone.trim(), isGps: gps,
+    name: gps ? 'Approximate location' : 'My coordinates',
+    country: [(+lat).toFixed(4), (+lon).toFixed(4)].join(', '),
+  };
+}
+
+const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '')
+  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const aliases: Record<string, string> = {
+  mecca: 'makkah', medina: 'madinah', nyc: 'new york', bombay: 'mumbai', calcutta: 'kolkata',
+  munchen: 'munich', koln: 'cologne', 'den haag': 'the hague', 's gravenhage': 'the hague',
+  'eindhove': 'eindhoven', 'leiscester': 'leicester', 'bangalore': 'bengaluru',
+};
+const countries: Record<string, string> = {
+  uk: 'gb', britain: 'gb', 'great britain': 'gb', 'united kingdom': 'gb',
+  holland: 'nl', nederland: 'nl', netherlands: 'nl', 'the netherlands': 'nl',
+  usa: 'us', 'united states': 'us', 'united states of america': 'us', uae: 'ae',
+};
+function searchTerms(query: string) {
+  const text = fold(query);
+  const country = Object.keys(countries).sort((a, b) => b.length - a.length).find(k => text.endsWith(' ' + k));
+  const normalized = country ? text.slice(0, -country.length) + countries[country] : text;
+  const alias = Object.keys(aliases).find(k => normalized === k || normalized.startsWith(k + ' '));
+  // An alias is also a possible literal name in another country.
+  return alias ? [aliases[alias] + normalized.slice(alias.length), normalized] : [normalized];
+}
+
+export function shardsFor(query: string) {
+  return [...new Set(searchTerms(query).map(text => text.match(/[a-z0-9]/)?.[0] ?? 'other'))];
+}
+
+// The short original list remains available immediately and on asset read failure.
+export function searchCities(query: string, shard = ''): CityLocation[] {
+  const terms = searchTerms(query);
+  if (!terms[0]) return GLOBAL_CITIES;
+  const found = new Set<string>();
+  const exact: CityLocation[] = [], prefix: CityLocation[] = [];
+  function match(name: string, ascii: string, fields: string[]) {
+    let partial = false;
+    for (const value of [name, ascii]) {
+      if (!value) continue;
+      const key = fold(value);
+      for (const text of terms) {
+        if (text === key) return exact;
+        if (text.startsWith(key + ' ')) {
+          const qualifier = text.slice(key.length + 1);
+          const area = fields.map(fold);
+          if (area.some(f => f.startsWith(qualifier)) ||
+              qualifier.split(' ').every(part => area.some(f => f.split(' ').includes(part)))) return exact;
+        }
+        if (key.startsWith(text)) partial = true;
+      }
     }
+    if (partial) return prefix;
   }
-  return closest;
+  // GeoNames records are population ordered and include the first-level administrative region.
+  for (const line of shard.split('\n')) {
+    if (!line) continue;
+    const [id, name, ascii, code, country, state, region, lat, lon, zone] = line.split('\t');
+    const list = match(name, ascii, [code, country, state, region]);
+    if (!list || list.length >= 60 || found.has(id) || !validLocation(+lat, +lon, zone)) continue;
+    found.add(id);
+    list.push({ id: 'geo-' + id, name, country: country.replace(/^The /, ''), region,
+      latitude: +lat, longitude: +lon, timeZone: zone });
+  }
+  for (const city of GLOBAL_CITIES) {
+    const list = match(city.name, '', [city.country, countries[fold(city.country)] ?? '']);
+    if (list && !list.some(c => fold(c.name) === fold(city.name) && c.country === city.country)) list.push(city);
+  }
+  return [...exact, ...prefix].slice(0, 60);
 }

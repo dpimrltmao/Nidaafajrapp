@@ -24,7 +24,7 @@ export function MuezzinPanel({ settings, previewingMuezzin, onUpdateSettings, on
           Muezzin
         </h2>
         <p className="mt-1 text-sm text-[#9BA5B7]">
-          Choose and preview the Adhan recitation for your wake-up call.
+          Preview the Fajr Adhan offline. Early reminders ring without the Adhan.
         </p>
       </div>
 
@@ -83,6 +83,15 @@ export function MuezzinPanel({ settings, previewingMuezzin, onUpdateSettings, on
           })}
         </div>
       </div>
+      <label className="flex items-center gap-3 min-h-11 text-sm">
+        <input type="checkbox" disabled={settings.maximum} checked={settings.gentle && !settings.maximum} onChange={e => onUpdateSettings({ gentle: e.target.checked })}/>
+        Gentle Adhan fade-in {settings.maximum && '(off in maximum mode)'}
+      </label>
+      <p className="text-xs text-[#9BA5B7]">
+        <a className="underline" href="https://commons.wikimedia.org/?curid=69511708">Eid al-Fitr Fajr azan at Malmö Mosque</a>,
+        Islamic Center Malmö, 19 August 2012 · <a className="underline" href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.
+        Audio excerpt, level adjusted and converted to MP3.
+      </p>
     </section>
   );
 }

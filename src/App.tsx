@@ -31,6 +31,7 @@ import {
   isNativeAndroid,
   type LockScreenStatus,
 } from './utils/nativeFajrBridge';
+import { AlarmVolumePanel } from './components/AlarmVolumePanel';
 import { TopBar } from './components/TopBar';
 import { FajrHeroCard } from './components/FajrHeroCard';
 import { PrayerScheduleCard } from './components/PrayerScheduleCard';
@@ -46,10 +47,12 @@ import { readAppTab } from './utils/appNavigation';
 export default function App() {
   const [activeTab, setActiveTab] = useState(() => readAppTab(window.location.hash));
   const [now, setNow] = useState<Date>(() => new Date());
-  const [city, setCity] = useState<CityLocation>(() => loadPersistedCity());
-  const [settings, setSettings] = useState<CallSettings>(() => loadPersistedSettings(isNativeAndroid() ? { armed: false } : {}));
+  const [savedCity, setCity] = useState(loadPersistedCity);
+  const city = savedCity?.confirmed ? savedCity : null;
+  const zone = city?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const [settings, setSettings] = useState<CallSettings>(() => city ? loadPersistedSettings() : { ...loadPersistedSettings(), armed: false });
   const [logs, setLogs] = useState<WakeLogEntry[]>(() =>
-    isNativeAndroid() ? [] : loadPersistedLogs(new Date(), loadPersistedCity().timeZone)
+    isNativeAndroid() ? [] : loadPersistedLogs(new Date(), zone)
   );
 
   const [cityModalOpen, setCityModalOpen] = useState(false);
@@ -100,10 +103,11 @@ export default function App() {
   }, [activeTab, previewingMuezzin]);
 
   useEffect(() => {
-    savePersistedCity(city);
+    if (city) savePersistedCity(city);
   }, [city]);
 
   useEffect(() => {
+    adhanAudio.gentle = settings.gentle && !settings.maximum;
     savePersistedSettings(settings);
   }, [settings]);
 
@@ -112,13 +116,13 @@ export default function App() {
   }, [androidNative, logs]);
 
   const todayTimes = useMemo(
-    () => calculatePrayerTimesForDate(now, city, settings.method, settings.asrMethod),
+    () => city && calculatePrayerTimesForDate(now, city, settings.method, settings.asrMethod),
     [now, city, settings.method, settings.asrMethod]
   );
 
   const webNextCall = useMemo(
     () =>
-      getNextFajrCallInfo(
+      city && getNextFajrCallInfo(
         now,
         city,
         settings.method,
@@ -129,11 +133,11 @@ export default function App() {
   );
 
   const nativeCallTime = lockScreenStatus?.scheduledAtMs;
-  const nextCall = nativeCallTime && nativeCallTime > now.getTime()
+  const nextCall = todayTimes && nativeCallTime && nativeCallTime > now.getTime()
     ? {
         callTime: new Date(nativeCallTime),
         fajrTime: new Date(nativeCallTime - settings.offsetMinutes * 60_000),
-        isTomorrow: getLocalDateParts(new Date(nativeCallTime - settings.offsetMinutes * 60_000), city.timeZone).dateKey
+        isTomorrow: getLocalDateParts(new Date(nativeCallTime - settings.offsetMinutes * 60_000), zone).dateKey
           !== todayTimes.dateKey,
         countdownFormatted: formatCountdown(nativeCallTime - now.getTime()),
         remainingMs: nativeCallTime - now.getTime(),
@@ -154,18 +158,24 @@ export default function App() {
     if (!androidNative) return;
     let disposed = false;
     setNativeError(null);
-    FajrCall.configureDaily({
+    setLockScreenStatus(null);
+    const update = city ? FajrCall.configureDaily({
+      locationConfirmed: true,
       enabled: settings.armed,
       latitude: city.latitude,
       longitude: city.longitude,
-      timeZone: city.timeZone,
+      timeZone: zone,
       method: settings.method,
       offsetMinutes: settings.offsetMinutes,
       callerName: settings.callerName,
       callerSubtitle: settings.callerSubtitle,
       muezzin: settings.muezzin,
+      gentle: settings.gentle,
+      maximum: settings.maximum,
+      recitation: settings.recitation,
       callback: settings.autoCallbackOnMiss,
-    }).then((status) => {
+    }) : FajrCall.disableDaily({ maximum: settings.maximum, recitation: settings.recitation });
+    update.then((status) => {
       if (!disposed) setLockScreenStatus(status);
     }).catch((error) => {
       if (!disposed) {
@@ -175,8 +185,8 @@ export default function App() {
     });
     return () => { disposed = true; };
   }, [
-    androidNative, city, settings.armed, settings.method, settings.offsetMinutes,
-    settings.callerName, settings.callerSubtitle, settings.muezzin, settings.autoCallbackOnMiss,
+    androidNative, city, zone, settings.armed, settings.method, settings.offsetMinutes,
+    settings.callerName, settings.callerSubtitle, settings.muezzin, settings.gentle, settings.maximum, settings.recitation, settings.autoCallbackOnMiss,
   ]);
 
   const refreshNativeStatus = useCallback(async () => {
@@ -214,10 +224,11 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [androidNative, lockScreenStatus, refreshNativeStatus]);
 
+  const dateKeyToday = todayTimes?.dateKey ?? getLocalDateParts(now, zone).dateKey;
   const visibleLogs = useMemo(() => {
     if (!androidNative) return logs;
     const outcomes = new Map(lockScreenStatus?.history.map((entry) => [entry.dateKey, entry]));
-    const today = new Date(`${todayTimes.dateKey}T12:00:00Z`);
+    const today = new Date(`${dateKeyToday}T12:00:00Z`);
     return Array.from({ length: 7 }, (_, i): WakeLogEntry => {
       const day = new Date(today.getTime() - (6 - i) * 86_400_000);
       const dateKey = day.toISOString().slice(0, 10);
@@ -227,11 +238,11 @@ export default function App() {
         label: day.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
         status: outcome?.status ?? (i === 6 ? 'upcoming' : 'unrecorded'),
         answeredAt: outcome && outcome.atMs > 0
-          ? formatPrayerTime(new Date(outcome.atMs), city.timeZone, settings.use24Hour)
+          ? formatPrayerTime(new Date(outcome.atMs), zone, settings.use24Hour)
           : undefined,
       };
     });
-  }, [androidNative, logs, lockScreenStatus, todayTimes.dateKey, city.timeZone, settings.use24Hour]);
+  }, [androidNative, logs, lockScreenStatus, dateKeyToday, zone, settings.use24Hour]);
 
   const startIncomingCall = useCallback(
     (test = false) => {
@@ -245,7 +256,8 @@ export default function App() {
       setCallSeconds(0);
       setFastFajrEndsAt(null);
       setFastFajrSecondsLeft(null);
-      setActiveRingBehavior(settings.ringBehavior);
+      const behavior = !test && settings.offsetMinutes < 0 ? 'phone_then_adhan' : settings.ringBehavior;
+      setActiveRingBehavior(behavior);
       setWebCallPhase('ringing');
 
       adhanAudio.setMuted(false);
@@ -257,11 +269,11 @@ export default function App() {
           // Ignore unsupported vibration
         }
       }
-      adhanAudio.startRinging(settings.ringBehavior, settings.muezzin, (idx) => {
+      adhanAudio.startRinging(behavior, settings.muezzin, (idx) => {
         setActivePhraseIndex(idx);
       });
     },
-    [settings.ringBehavior, settings.muezzin, setWebCallPhase]
+    [settings.offsetMinutes, settings.ringBehavior, settings.muezzin, setWebCallPhase]
   );
 
   // The browser demo uses a foreground timer. Android uses the OS alarm for Fast Fajr.
@@ -304,15 +316,11 @@ export default function App() {
       if (callPhase === 'connected') setCallSeconds((prev) => prev + 1);
 
       if (callPhase === 'idle') {
-        if (settings.armed) {
-          const todayCall = new Date(
-            todayTimes.fajr.getTime() + settings.offsetMinutes * 60_000
-          );
-          const diffMs = current.getTime() - todayCall.getTime();
-          const minuteKey = `${todayTimes.dateKey}-${todayCall.getHours()}:${todayCall.getMinutes()}`;
-
-          if (diffMs >= 0 && diffMs < 45_000 && lastTriggeredMinuteRef.current !== minuteKey) {
-            lastTriggeredMinuteRef.current = minuteKey;
+        if (settings.armed && webNextCall) {
+          const target = webNextCall.callTime.getTime();
+          const diffMs = current.getTime() - target;
+          if (diffMs >= 0 && diffMs < 45_000 && lastTriggeredMinuteRef.current !== String(target)) {
+            lastTriggeredMinuteRef.current = String(target);
             startIncomingCall();
           }
         }
@@ -325,11 +333,16 @@ export default function App() {
     callPhase,
     settings.armed,
     settings.offsetMinutes,
-    todayTimes,
+    webNextCall,
     startIncomingCall,
   ]);
 
   const handleUpdateSettings = (patch: Partial<CallSettings>) => {
+    if (patch.armed && !city) {
+      setCityModalOpen(true);
+      return;
+    }
+    if (patch.armed && androidNative) window.scrollTo({ top: 0, behavior: 'instant' });
     setSettings((prev) => ({ ...prev, ...patch }));
   };
 
@@ -356,6 +369,11 @@ export default function App() {
   const startWebAdhan = (answered: boolean) => {
     if (webCall.current.phase !== 'ringing') return;
     webCall.current.answered = answered;
+    if (!webCall.current.test && settings.offsetMinutes < 0) {
+      adhanAudio.stop();
+      setWebCallPhase('quiz');
+      return;
+    }
     setWebCallPhase(answered ? 'connected' : 'quiz');
     setCallSeconds(0);
     setActivePhraseIndex(0);
@@ -400,9 +418,9 @@ export default function App() {
       setWakeBanner('Test call complete.');
       return;
     }
-    const label = formatPrayerTime(new Date(), city.timeZone, settings.use24Hour);
+    const label = formatPrayerTime(new Date(), zone, settings.use24Hour);
     const status = webCall.current.answered ? 'answered' : 'confirmed';
-    setLogs((prev) => recordTodayFajrAnswered(prev, new Date(), city.timeZone, label, status));
+    setLogs((prev) => recordTodayFajrAnswered(prev, new Date(), zone, label, status));
     setWakeBanner(`Wake-up confirmed at ${label}.`);
   };
 
@@ -431,6 +449,9 @@ export default function App() {
     callerName: settings.callerName,
     callerSubtitle: settings.callerSubtitle,
     muezzin: settings.muezzin,
+    gentle: settings.gentle,
+    maximum: settings.maximum,
+    recitation: settings.recitation,
   };
 
   const handleStartFastFajr = () => {
@@ -479,6 +500,10 @@ export default function App() {
   };
 
   const handleToggleArmed = () => {
+    if (!webNextCall) {
+      setCityModalOpen(true);
+      return;
+    }
     const nextArmed = !settings.armed;
     handleUpdateSettings({ armed: nextArmed });
     if (androidNative) {
@@ -487,7 +512,7 @@ export default function App() {
     }
     setWakeBanner(
       nextArmed
-        ? `Fajr Wake-Up Call enabled — scheduled for ${formatPrayerTime(webNextCall.callTime, city.timeZone, settings.use24Hour)}.`
+        ? `Fajr Wake-Up Call enabled — scheduled for ${formatPrayerTime(webNextCall.callTime, zone, settings.use24Hour)}.`
         : 'Fajr Wake-Up Call disabled — dawn wake calls are paused.'
     );
   };
@@ -569,9 +594,24 @@ export default function App() {
           </div>
         )}
 
+        {androidNative && (activeTab === 'call' || settings.armed) && (
+          <AlarmVolumePanel compact={activeTab !== 'call'} status={lockScreenStatus} maximum={settings.maximum}
+            onChange={maximum => handleUpdateSettings({ maximum })} onTest={handleTestFajrCall}
+            onSettings={() => FajrCall.openSoundSettings().catch(reportNativeError)} />
+        )}
+
         {activeTab === 'schedule' && (
           <>
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            {!city || !todayTimes || !nextCall ? (
+              <section className="rounded-3xl border border-white/10 bg-[#121824] p-6 space-y-4">
+                <h1 className="font-display text-2xl">Choose your prayer location</h1>
+                <p className="text-sm text-[#CBD3E1]">Confirm a city or coordinates to see prayer times. Daily calls are off until you enable them.</p>
+                {savedCity && <button className="block min-h-11 text-[#E2A856]" onClick={() => handleSelectCity({ ...savedCity, confirmed: true })}>
+                  Confirm saved location · {savedCity.name}, {savedCity.country}
+                </button>}
+                <button className="min-h-11 rounded-xl px-5 bg-[#E2A856] text-[#0B0F17] font-semibold" onClick={() => setCityModalOpen(true)}>Choose location</button>
+              </section>
+            ) : <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
               <div className="lg:col-span-7">
                 <FajrHeroCard
                   city={city}
@@ -598,7 +638,7 @@ export default function App() {
                   />
                 </div>
               </div>
-            </div>
+            </div>}
 
             <PrayerCalculationSettings settings={settings} onUpdateSettings={handleUpdateSettings} />
           </>
@@ -642,19 +682,19 @@ export default function App() {
 
       <AppNavigation activeTab={activeTab} mobile />
 
-      <CityPickerModal
-        open={cityModalOpen}
+      {cityModalOpen && <CityPickerModal
         currentCity={city}
         onClose={() => setCityModalOpen(false)}
         onSelectCity={handleSelectCity}
-      />
+      />}
 
       <IncomingCallOverlay
         phase={callPhase}
+        early={!webCall.current.test && settings.offsetMinutes < 0}
         settings={settings}
         activeRingBehavior={activeRingBehavior}
         city={city}
-        fajrTime={todayTimes.fajr}
+        fajrTime={todayTimes?.fajr}
         now={now}
         activePhraseIndex={activePhraseIndex}
         callSeconds={callSeconds}
