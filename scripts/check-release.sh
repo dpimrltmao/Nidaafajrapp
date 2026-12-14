@@ -37,9 +37,10 @@ for filename in sys.argv[1:]:
         if filename.endswith(".apk"):
             assert z.getinfo(audio).compress_type == ZIP_STORED
         places = list(Path("public/places").glob("*.tsv"))
-        assert len(places) == 33
+        ids = {line.split(b"\t", 1)[0] for path in places for line in path.read_bytes().splitlines() if line}
+        assert len(ids) == 172403
         for path in places:
             assert z.read(prefix + str(path)) == path.read_bytes()
-        print(filename, "has the reviewed recording and all offline place files")
+        print(filename, "has the reviewed recording and", len(ids), "offline places in", len(places), "files")
 PY
 sha256sum "$apk" "$aab"

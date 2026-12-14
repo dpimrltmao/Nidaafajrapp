@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, Navigation, X } from 'lucide-react';
 import type { CityLocation } from '../types/fajr';
-import { coordinateLocation, searchCities, shardFor } from '../data/cities';
+import { coordinateLocation, searchCities, shardsFor } from '../data/cities';
 import { FajrCall, isNativeAndroid } from '../utils/nativeFajrBridge';
 
 interface Props {
@@ -24,13 +24,16 @@ export function CityPickerModal({ currentCity, onClose, onSelectCity }: Props) {
   const [zone, setZone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const pending = useRef(0);
   useEffect(() => () => { pending.current++; }, []);
-  const key = query.trim() ? shardFor(query) : '';
+  const key = query.trim() ? shardsFor(query).join(',') : '';
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
-    fetch('/places/' + key + '.tsv', { signal: controller.signal })
-      .then(r => { if (!r.ok) throw Error(); return r.text(); })
-      .then(data => { if (!controller.signal.aborted) setShard({ key, data, failed: false }); })
+    Promise.all(key.split(',').map(async initial => {
+      const response = await fetch('/places/' + initial + '.tsv', { signal: controller.signal });
+      if (!response.ok) throw Error();
+      return response.text();
+    }))
+      .then(parts => { if (!controller.signal.aborted) setShard({ key, data: parts.join('\n'), failed: false }); })
       .catch(() => { if (!controller.signal.aborted) setShard({ key, data: '', failed: true }); });
     return () => controller.abort();
   }, [key]);
@@ -90,10 +93,10 @@ export function CityPickerModal({ currentCity, onClose, onSelectCity }: Props) {
           <button className="min-h-11 text-sm text-[#E2A856]" onClick={() => {
             ++pending.current; setLocating(false); setMode('manual');
           }}>Enter coordinates and time zone</button>
-          <p className="text-xs text-[#9BA5B7]">Offline city data © <a className="underline" href="https://www.geonames.org/">GeoNames</a> · <a className="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Filtered and indexed</p>
+          <p className="text-xs text-[#9BA5B7]">172,403 places offline · © <a className="underline" href="https://www.geonames.org/">GeoNames</a> · <a className="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Filtered and indexed</p>
           {loading ? <p role="status">Searching…</p> : <>
             {key && shard.failed && <p role="alert">Full index unavailable. Try coordinates.</p>}
-            {!filtered.length && <p>No matching city. Try the local spelling or enter coordinates.</p>}
+            {!filtered.length && <p>No matching city. Use approximate location or enter coordinates. Neither needs a city listing.</p>}
             <ul className="divide-y divide-white/10">
               {filtered.map(city => <li key={city.id}>
                 <button onClick={() => select(city)} className="w-full flex items-center gap-3 py-3 text-left">

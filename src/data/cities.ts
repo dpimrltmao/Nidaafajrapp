@@ -73,43 +73,50 @@ const countries: Record<string, string> = {
   holland: 'nl', nederland: 'nl', netherlands: 'nl', 'the netherlands': 'nl',
   usa: 'us', 'united states': 'us', 'united states of america': 'us', uae: 'ae',
 };
-function parse(query: string) {
+function searchTerms(query: string) {
   const text = fold(query);
   const country = Object.keys(countries).sort((a, b) => b.length - a.length).find(k => text.endsWith(' ' + k));
   const normalized = country ? text.slice(0, -country.length) + countries[country] : text;
   const alias = Object.keys(aliases).find(k => normalized === k || normalized.startsWith(k + ' '));
-  return alias ? aliases[alias] + normalized.slice(alias.length) : normalized;
+  // An alias is also a possible literal name in another country.
+  return alias ? [aliases[alias] + normalized.slice(alias.length), normalized] : [normalized];
 }
 
-export function shardFor(query: string) {
-  return parse(query).match(/[a-z0-9]/)?.[0] ?? 'other';
+export function shardsFor(query: string) {
+  return [...new Set(searchTerms(query).map(text => text.match(/[a-z0-9]/)?.[0] ?? 'other'))];
 }
 
 // The short original list remains available immediately and on asset read failure.
 export function searchCities(query: string, shard = ''): CityLocation[] {
-  const text = parse(query);
-  if (!text) return GLOBAL_CITIES;
+  const terms = searchTerms(query);
+  if (!terms[0]) return GLOBAL_CITIES;
+  const found = new Set<string>();
   const exact: CityLocation[] = [], prefix: CityLocation[] = [];
   function match(name: string, ascii: string, fields: string[]) {
+    let partial = false;
     for (const value of [name, ascii]) {
       if (!value) continue;
       const key = fold(value);
-      if (text === key) return exact;
-      if (text.startsWith(key + ' ')) {
-        const qualifier = text.slice(key.length + 1);
-        const area = fields.map(fold);
-        if (area.some(f => f.startsWith(qualifier)) ||
-            qualifier.split(' ').every(part => area.some(f => f.split(' ').includes(part)))) return exact;
+      for (const text of terms) {
+        if (text === key) return exact;
+        if (text.startsWith(key + ' ')) {
+          const qualifier = text.slice(key.length + 1);
+          const area = fields.map(fold);
+          if (area.some(f => f.startsWith(qualifier)) ||
+              qualifier.split(' ').every(part => area.some(f => f.split(' ').includes(part)))) return exact;
+        }
+        if (key.startsWith(text)) partial = true;
       }
-      if (key.startsWith(text)) return prefix;
     }
+    if (partial) return prefix;
   }
   // GeoNames records are population ordered and include the first-level administrative region.
   for (const line of shard.split('\n')) {
     if (!line) continue;
     const [id, name, ascii, code, country, state, region, lat, lon, zone] = line.split('\t');
     const list = match(name, ascii, [code, country, state, region]);
-    if (!list || list.length >= 60 || !validLocation(+lat, +lon, zone)) continue;
+    if (!list || list.length >= 60 || found.has(id) || !validLocation(+lat, +lon, zone)) continue;
+    found.add(id);
     list.push({ id: 'geo-' + id, name, country: country.replace(/^The /, ''), region,
       latitude: +lat, longitude: +lon, timeZone: zone });
   }

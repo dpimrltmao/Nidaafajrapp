@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { coordinateLocation, GLOBAL_CITIES, searchCities, shardFor, validLocation } from '../data/cities';
+import { readFileSync, readdirSync } from 'node:fs';
+import { coordinateLocation, GLOBAL_CITIES, searchCities, shardsFor, validLocation } from '../data/cities';
 import { migrateCity } from './callState';
 import { getLocalDateParts, getNextFajrCallInfo } from './prayerTimes';
 import type { CalculationMethodId } from '../types/fajr';
 
 function search(query: string) {
-  return searchCities(query, readFileSync('public/places/' + shardFor(query) + '.tsv', 'utf8'));
+  return searchCities(query, shardsFor(query).map(initial =>
+    readFileSync('public/places/' + initial + '.tsv', 'utf8')).join('\n'));
 }
 
 test('offline city, country, aliases, diacritics and duplicates', () => {
@@ -22,6 +23,28 @@ test('offline city, country, aliases, diacritics and duplicates', () => {
   assert.ok(search('Leicester US').length >= 2);
   assert.equal(search('Leicester MA US')[0].region, 'Massachusetts');
   assert.equal(search('NotRealCity98265').length, 0);
+});
+
+test('country-qualified names can be literal even if a different city uses the same alias', () => {
+  assert.equal(search('Calcutta US')[0].region, 'Ohio');
+  assert.equal(search('Calcutta India')[0].name, 'Kolkata');
+  assert.equal(search('Medina OH US')[0].region, 'Ohio');
+  assert.equal(search('Mecca, California')[0].country, 'United States');
+});
+
+test('every indexed place is in a matching search file with usable coordinates and zone', () => {
+  const ids = new Set<string>(), zones = new Set<string>(), countries = new Set<string>();
+  for (const file of readdirSync('public/places').filter(file => file.endsWith('.tsv'))) {
+    for (const row of readFileSync('public/places/' + file, 'utf8').trimEnd().split('\n')) {
+      const [id, name, ascii, code, , , , lat, lon, zone] = row.split('\t');
+      assert.ok(lat && lon && Math.abs(+lat) <= 90 && Math.abs(+lon) <= 180, id);
+      if (!zones.has(zone)) assert.ok(validLocation(+lat, +lon, zone), zone);
+      if ([name, ascii].some(term => term && shardsFor(term).includes(file.slice(0, -4)))) ids.add(id);
+      zones.add(zone);
+      countries.add(code);
+    }
+  }
+  assert.deepEqual([ids.size, countries.size, zones.size], [172403, 246, 392]);
 });
 
 test('manual input and migration never substitute an unrelated city', () => {

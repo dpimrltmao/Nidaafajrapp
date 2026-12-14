@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 import android.Manifest;
+import android.app.AlarmManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.location.Criteria;
@@ -15,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
+import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
@@ -60,7 +62,35 @@ public class ApproximateLocationTest {
                 Location.distanceBetween(rural.getLatitude(), rural.getLongitude(), fix[0].getDouble("latitude"),
                     fix[0].getDouble("longitude"), distance);
                 assertTrue("Unexpected coarse fix", distance[0] < 8000);
+                // The user confirms a zone on the web side. No city name or database ID is passed.
+                JSObject config = fix[0];
+                config.put("timeZone", "Europe/London");
+                config.put("method", "MWL");
+                config.put("enabled", true);
+                config.put("locationConfirmed", true);
+                long expected = FajrTime.next(System.currentTimeMillis(), config.getDouble("latitude"),
+                    config.getDouble("longitude"), TimeZone.getTimeZone("Europe/London"), "MWL", 0, "").at();
+                long[] scheduled = { 0L };
+                scenario.onActivity(activity -> {
+                    var plugin = (FajrCallPlugin) activity.getBridge().getPlugin("FajrCall").getInstance();
+                    plugin.configureDaily(new PluginCall(null, "FajrCall", "test", "configureDaily", config) {
+                        @Override public void resolve(JSObject data) { scheduled[0] = data.optLong("scheduledAtMs"); }
+                        @Override public void reject(String message) { fail(message); }
+                    });
+                });
+                assertEquals(expected, scheduled[0]);
+                var saved = ctx.createDeviceProtectedStorageContext().getSharedPreferences("nidaa_wake_v2", Context.MODE_PRIVATE);
+                assertEquals(config.getDouble("latitude"), Double.parseDouble(saved.getString("lat", "")), 0.0);
+                assertEquals(config.getDouble("longitude"), Double.parseDouble(saved.getString("lon", "")), 0.0);
+                var alarms = ctx.getSystemService(AlarmManager.class);
+                long deadline = SystemClock.elapsedRealtime() + 5000;
+                while (alarms.getNextAlarmClock() == null && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100);
+                var next = alarms.getNextAlarmClock();
+                assertNotNull(next);
+                assertEquals(ctx.getPackageName(), next.getShowIntent().getCreatorPackage());
+                assertEquals(expected, next.getTriggerTime());
             } finally {
+                FajrAlarmStorage.disableDaily(ctx);
                 manager.removeTestProvider(network);
             }
         }
