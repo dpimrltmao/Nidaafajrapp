@@ -79,8 +79,12 @@ final class WakeAudio implements AlarmVolume.Stream {
     }
 
     static void reportRoute(MediaPlayer player) {
-        AudioDeviceInfo device = player.getRoutedDevice();
-        Log.i(TAG, "Alarm output type " + (device == null ? "unknown" : device.getType()));
+        try {
+            AudioDeviceInfo device = player.getRoutedDevice();
+            Log.i(TAG, "Alarm output type " + (device == null ? "unknown" : device.getType()));
+        } catch (RuntimeException unavailable) {
+            Log.w(TAG, "Alarm route unavailable");
+        }
     }
 
     @SuppressWarnings("deprecation")

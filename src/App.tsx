@@ -342,6 +342,7 @@ export default function App() {
       setCityModalOpen(true);
       return;
     }
+    if (patch.armed && androidNative) window.scrollTo({ top: 0, behavior: 'instant' });
     setSettings((prev) => ({ ...prev, ...patch }));
   };
 
@@ -593,6 +594,12 @@ export default function App() {
           </div>
         )}
 
+        {androidNative && (activeTab === 'call' || settings.armed) && (
+          <AlarmVolumePanel compact={activeTab !== 'call'} status={lockScreenStatus} maximum={settings.maximum}
+            onChange={maximum => handleUpdateSettings({ maximum })} onTest={handleTestFajrCall}
+            onSettings={() => FajrCall.openSoundSettings().catch(reportNativeError)} />
+        )}
+
         {activeTab === 'schedule' && (
           <>
             {!city || !todayTimes || !nextCall ? (
@@ -635,12 +642,6 @@ export default function App() {
 
             <PrayerCalculationSettings settings={settings} onUpdateSettings={handleUpdateSettings} />
           </>
-        )}
-
-        {androidNative && (activeTab === 'call' || (activeTab === 'schedule' && settings.armed)) && (
-          <AlarmVolumePanel status={lockScreenStatus} maximum={settings.maximum}
-            onChange={maximum => handleUpdateSettings({ maximum })} onTest={handleTestFajrCall}
-            onSettings={() => FajrCall.openSoundSettings().catch(reportNativeError)} />
         )}
 
         {activeTab === 'call' && (

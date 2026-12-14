@@ -147,7 +147,7 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
         nativePromise: async (_, name, options) => {
           if (name === 'getApproximateLocation') {
             if (window.locationLookupDenied) throw new Error('Permission denied');
-            return { latitude: 51.51, longitude: -0.13 };
+            return { latitude: 52.180217, longitude: -1.574812 };
           }
           if (name === 'configureDaily') window.fajrSchedule = options;
           if (name === 'scheduleTest' || name === 'testNow') window.preview = options;
@@ -171,13 +171,18 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
 
     await page.evaluate(() => { window.locationLookupDenied = false; });
     await page.getByRole('button', { name: 'Change City' }).click();
+    await dialog.getByRole('searchbox').fill('Nidaa unlisted village 987654');
+    await dialog.getByText(/No matching city/).waitFor();
+    await page.context().setOffline(true);
     await dialog.getByRole('button', { name: 'Use approximate location' }).click();
     await dialog.getByLabel('IANA time zone').fill('Europe/London');
     assert.equal(await page.evaluate(() => window.fajrSchedule.latitude), 30.0444);
     await dialog.getByText('Confirm location').click();
     await page.waitForFunction(() => window.fajrSchedule?.locationConfirmed && window.fajrSchedule.enabled
-      && window.fajrSchedule.latitude === 51.51 && window.fajrSchedule.longitude === -0.13);
+      && window.fajrSchedule.latitude === 52.180217 && window.fajrSchedule.longitude === -1.574812);
     await dialog.waitFor({ state: 'hidden' });
+    await page.getByText(/Approximate location, 52.1802, -1.5748/).waitFor();
+    await page.context().setOffline(false);
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('searchbox').fill('Eindhoven, Netherlands');
     await dialog.getByRole('button', {name:/Eindhoven · North Brabant/}).click();

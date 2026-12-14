@@ -90,7 +90,7 @@ export function CityPickerModal({ currentCity, onClose, onSelectCity }: Props) {
           <button className="min-h-11 text-sm text-[#E2A856]" onClick={() => {
             ++pending.current; setLocating(false); setMode('manual');
           }}>Enter coordinates and time zone</button>
-          <p className="text-xs text-[#9BA5B7]">Offline city data © GeoNames · CC BY 4.0 · Filtered and indexed</p>
+          <p className="text-xs text-[#9BA5B7]">Offline city data © <a className="underline" href="https://www.geonames.org/">GeoNames</a> · <a className="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Filtered and indexed</p>
           {loading ? <p role="status">Searching…</p> : <>
             {key && shard.failed && <p role="alert">Full index unavailable. Try coordinates.</p>}
             {!filtered.length && <p>No matching city. Try the local spelling or enter coordinates.</p>}

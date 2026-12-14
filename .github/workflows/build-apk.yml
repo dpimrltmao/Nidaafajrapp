@@ -85,12 +85,11 @@ jobs:
         run: |
           bash gradlew :app:bundleRelease :app:assembleDebugAndroidTest --no-daemon
           bundle=app/build/outputs/bundle/release/app-release.aab
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          jarsigner -verify "$bundle" | grep -F 'jar is unsigned.'
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "name='com.nidaa.fajr' versionCode='27' versionName='1.0.27'"
+          export BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool.jar"
+          curl --fail --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o "$BUNDLETOOL_JAR"
+          echo "675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  $BUNDLETOOL_JAR" | sha256sum -c -
+          (cd .. && bash scripts/check-release.sh)
           cp "$bundle" Nidaa-Fajr-1.0.27-unsigned.aab
-          sha256sum "$apk" Nidaa-Fajr-1.0.27-unsigned.aab
 
       - name: Upload unsigned bundle
         if: github.ref == 'refs/heads/release/closed-test-2-fixes'
@@ -172,5 +171,10 @@ jobs:
             adb install android/app/build/outputs/apk/debug/app-debug.apk
             adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell appops set com.nidaa.fajr SCHEDULE_EXACT_ALARM allow
-            adb shell am instrument -w com.nidaa.fajr.test/androidx.test.runner.AndroidJUnitRunner | tee device-tests.txt
+            adb shell pm grant com.nidaa.fajr android.permission.POST_NOTIFICATIONS
+            adb shell pm grant com.nidaa.fajr android.permission.ACCESS_COARSE_LOCATION
+            adb shell appops set com.nidaa.fajr android:mock_location allow
+            adb shell cmd location set-location-enabled true
+            adb shell am instrument -w -e disposableEmulator true com.nidaa.fajr.test/androidx.test.runner.AndroidJUnitRunner | tee device-tests.txt
+            adb logcat -d -s NidaaAlarm AndroidRuntime
             grep -Eq '^OK \([0-9]+ tests?\)' device-tests.txt

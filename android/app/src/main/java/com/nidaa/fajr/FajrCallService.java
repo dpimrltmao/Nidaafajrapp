@@ -120,6 +120,11 @@ public class FajrCallService extends Service {
             ? current.session : null;
     }
 
+    static boolean playing(String id, boolean adhan) {
+        return active(id) != null && current.adhanPlaying == adhan && current.player != null
+            && current.player.isPlaying() && current.player.getCurrentPosition() > 0;
+    }
+
     static FajrWakeSession wakeSession(String id) {
         return active(id) == null ? null : current.wakeSession;
     }
