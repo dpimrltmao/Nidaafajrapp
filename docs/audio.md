@@ -32,4 +32,4 @@ Other candidates reviewed include a 21-second Internet Archive clip, a Doha reco
 
 ## Ringtone
 
-The original three-second fallback measured −10.1 LUFS / −0.9 dBTP over four loops. The original synthesis in `scripts/build-ring.py` produces three bursts with short click-prevention windows. Four loops measured −9.6 LUFS / −2.0 dBTP. Maximum mode chooses this file directly. Normal mode still prefers the selected phone ringtone with the bundled fallback. An opt-in level change applies only to STREAM_ALARM while playback owns focus. An observed hardware change prevents restoration. Abrupt process termination can prevent cleanup.
+The original three-second fallback measured −10.1 LUFS / −0.9 dBTP over four loops. The original synthesis in `scripts/build-ring.py` produces three bursts with short click-prevention windows. Four loops measured −9.6 LUFS / −2.0 dBTP. Both volume modes prefer the selected phone ringtone. The bundled ring is a fallback if Android cannot play that ringtone. An opt-in level change applies only to STREAM_ALARM while playback owns focus. An observed hardware change prevents restoration. Abrupt process termination can prevent cleanup.

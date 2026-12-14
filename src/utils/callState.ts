@@ -1,7 +1,7 @@
 import type { CallSettings, CityLocation, WakeLogEntry } from '../types/fajr';
 import { coordinateLocation, validLocation } from '../data/cities';
 import { MUEZZIN_PROFILES } from './adhanAudio';
-import { getLocalDateParts } from './prayerTimes';
+import { CALCULATION_METHODS, getLocalDateParts, suggestedCalculationMethod } from './prayerTimes';
 
 export const DEFAULT_SETTINGS: CallSettings = {
   armed: false,
@@ -15,7 +15,8 @@ export const DEFAULT_SETTINGS: CallSettings = {
   recitation: true,
   autoCallbackOnMiss: true,
   use24Hour: false,
-  method: 'ISNA',
+  method: 'MWL',
+  methodMode: 'auto',
   asrMethod: 'SHAFI',
 };
 
@@ -169,10 +170,15 @@ export function loadPersistedSettings(defaults: Partial<CallSettings> = {}): Cal
   try {
     const raw = window.localStorage.getItem(STORAGE_KEYS.settings);
     if (!raw) return { ...DEFAULT_SETTINGS, ...defaults };
-    const result = { ...DEFAULT_SETTINGS, ...defaults, ...JSON.parse(raw) };
-    if (!['ISNA', 'MWL', 'UMM_AL_QURA', 'EGYPTIAN', 'KARACHI', 'DUBAI_AWQAF'].includes(result.method)) {
+    const persisted = JSON.parse(raw);
+    const result = { ...DEFAULT_SETTINGS, ...defaults, ...persisted };
+    const hasSavedMethod = typeof persisted?.method === 'string' && Object.hasOwn(CALCULATION_METHODS, persisted.method);
+    if (typeof result.method !== 'string' || !Object.hasOwn(CALCULATION_METHODS, result.method)) {
       result.method = DEFAULT_SETTINGS.method;
     }
+    // Older builds saved the chosen method without recording whether the user picked it.
+    const savedMode = persisted?.methodMode;
+    result.methodMode = savedMode === 'auto' || savedMode === 'manual' ? savedMode : hasSavedMethod ? 'manual' : 'auto';
     if (!Number.isInteger(result.offsetMinutes) || result.offsetMinutes < -30 || result.offsetMinutes > 0) result.offsetMinutes = 0;
     result.recitation = result.recitation !== false;
     result.maximum = result.maximum === true;
@@ -185,6 +191,12 @@ export function loadPersistedSettings(defaults: Partial<CallSettings> = {}): Cal
   } catch {
     return { ...DEFAULT_SETTINGS, ...defaults };
   }
+}
+
+export function applyLocationMethod(settings: CallSettings, city: CityLocation | null): CallSettings {
+  if (settings.methodMode !== 'auto' || !city?.confirmed) return settings;
+  const method = suggestedCalculationMethod(city);
+  return settings.method === method ? settings : { ...settings, method };
 }
 
 export function savePersistedSettings(settings: CallSettings): void {

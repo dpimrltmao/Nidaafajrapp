@@ -76,6 +76,32 @@ export const CALCULATION_METHODS: Record<CalculationMethodId, CalculationMethodC
   },
 };
 
+const REGIONAL_METHODS: ReadonlyMap<string, CalculationMethodId> = new Map([
+  ['united arab emirates', 'DUBAI_AWQAF'],
+  ['saudi arabia', 'UMM_AL_QURA'],
+  ['egypt', 'EGYPTIAN'],
+  ['pakistan', 'KARACHI'],
+  ['united states', 'ISNA'],
+  ['canada', 'ISNA'],
+]);
+
+const ZONE_METHODS: ReadonlyMap<string, CalculationMethodId> = new Map([
+  ['Asia/Dubai', 'DUBAI_AWQAF'],
+  ['Asia/Riyadh', 'UMM_AL_QURA'],
+  ['Africa/Cairo', 'EGYPTIAN'],
+  ['Asia/Karachi', 'KARACHI'],
+  ...['New_York', 'Detroit', 'Chicago', 'Denver', 'Phoenix', 'Los_Angeles',
+    'Anchorage', 'Toronto', 'Vancouver', 'Edmonton', 'Winnipeg', 'Halifax', 'St_Johns']
+    .map(zone => ['America/' + zone, 'ISNA'] as const),
+]);
+
+export function suggestedCalculationMethod(city: CityLocation): CalculationMethodId {
+  const byCountry = REGIONAL_METHODS.get(city.country.toLowerCase().trim());
+  const byZone = ZONE_METHODS.get(city.timeZone);
+  // The city returned by a GPS lookup is only a nearby label. Prefer the confirmed zone there.
+  return (city.isGps ? byZone ?? byCountry : byCountry ?? byZone) ?? 'MWL';
+}
+
 const D2R = Math.PI / 180;
 const R2D = 180 / Math.PI;
 

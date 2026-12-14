@@ -36,7 +36,7 @@ export function AlarmVolumePanel({ status, maximum, compact, onChange, onTest, o
       <input type="checkbox" className="size-5 accent-[#E2A856]" checked={maximum} onChange={event => onChange(event.target.checked)}/>
       Maximum Wake-Up Volume
     </label>
-    <p className="text-[#CBD3E1]">Use the bundled ring and request the highest permitted alarm level during calls and tests. No fade-in. Nidaa tries to restore your level afterward unless you change it.</p>
+    <p className="text-[#CBD3E1]">Use your phone ringtone at the highest alarm volume Android allows. The Adhan plays without a fade-in. Nidaa tries to restore your previous alarm volume afterward unless you change it.</p>
     <div role="status" className="space-y-1 text-[#FDE68A]">
       {!known && <p>Check Android sound settings before relying on this alarm.</p>}
       {known && status.alarmLevel * 2 < status.alarmMax && <p>Alarm volume is low or muted. Test it before bed.</p>}

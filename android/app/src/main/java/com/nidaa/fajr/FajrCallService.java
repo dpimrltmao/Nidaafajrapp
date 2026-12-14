@@ -308,8 +308,13 @@ public class FajrCallService extends Service {
     private void ring() {
         // The settings URI lets MediaPlayer resolve Android's cached copy of the selected incoming ringtone.
         Uri ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-        if (audioSession != null && (session.voice().maximum()
-                || !play(0, true, ringtone, this::playBundledRingtone))) playBundledRingtone();
+        if (audioSession != null) {
+            if (play(0, true, ringtone, this::playBundledRingtone)) {
+                Log.i("NidaaAlarm", "Ringing with the Android phone ringtone");
+            } else {
+                playBundledRingtone();
+            }
+        }
         if (Build.VERSION.SDK_INT >= 31) {
             VibratorManager manager = getSystemService(VibratorManager.class);
             vibrator = manager != null ? manager.getDefaultVibrator() : null;
@@ -459,6 +464,7 @@ public class FajrCallService extends Service {
 
     // An offline fallback also covers custom ringtones that are unavailable before first unlock.
     private void playBundledRingtone() {
+        Log.i("NidaaAlarm", "Phone ringtone unavailable. Ringing with the built-in fallback");
         if (!play(R.raw.fajr_ring, true, null, this::playAlarmSoundFallback)) playAlarmSoundFallback();
     }
 

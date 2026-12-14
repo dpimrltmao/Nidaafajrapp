@@ -9,6 +9,7 @@ import {
   getNextFajrCallInfo,
 } from './utils/prayerTimes';
 import {
+  applyLocationMethod,
   loadPersistedCity,
   loadPersistedLogs,
   loadPersistedSettings,
@@ -50,7 +51,10 @@ export default function App() {
   const [savedCity, setCity] = useState(loadPersistedCity);
   const city = savedCity?.confirmed ? savedCity : null;
   const zone = city?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const [settings, setSettings] = useState<CallSettings>(() => city ? loadPersistedSettings() : { ...loadPersistedSettings(), armed: false });
+  const [settings, setSettings] = useState<CallSettings>(() => {
+    const stored = loadPersistedSettings();
+    return city ? applyLocationMethod(stored, city) : { ...stored, armed: false };
+  });
   const [logs, setLogs] = useState<WakeLogEntry[]>(() =>
     isNativeAndroid() ? [] : loadPersistedLogs(new Date(), zone)
   );
@@ -343,7 +347,7 @@ export default function App() {
       return;
     }
     if (patch.armed && androidNative) window.scrollTo({ top: 0, behavior: 'instant' });
-    setSettings((prev) => ({ ...prev, ...patch }));
+    setSettings((prev) => applyLocationMethod({ ...prev, ...patch }, city));
   };
 
   const handlePreviewMuezzin = (muezzinId: MuezzinId) => {
@@ -426,6 +430,7 @@ export default function App() {
 
   const handleSelectCity = (newCity: CityLocation) => {
     setCity(newCity);
+    setSettings((prev) => applyLocationMethod(prev, newCity));
     if (!androidNative) setLogs((prev) => reconcileLogsForTimezone(prev, new Date(), newCity.timeZone));
   };
 
@@ -643,7 +648,7 @@ export default function App() {
               </div>
             </div>}
 
-            <PrayerCalculationSettings settings={settings} onUpdateSettings={handleUpdateSettings} />
+            <PrayerCalculationSettings settings={settings} hasLocation={Boolean(city)} onUpdateSettings={handleUpdateSettings} />
           </>
         )}
 

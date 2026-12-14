@@ -43,6 +43,7 @@ export interface CallSettings {
   autoCallbackOnMiss: boolean;
   use24Hour: boolean;
   method: CalculationMethodId;
+  methodMode: 'auto' | 'manual';
   asrMethod: AsrMethod;
 }
 

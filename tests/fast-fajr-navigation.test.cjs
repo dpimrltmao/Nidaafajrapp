@@ -193,7 +193,8 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     await dialog.getByRole('searchbox').fill('Cairo');
     await dialog.getByRole('button', { name: /Cairo · .*Egypt/i }).first().click();
     await page.getByTestId('hero-armed-switch').click();
-    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.timeZone === 'Africa/Cairo');
+    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.timeZone === 'Africa/Cairo'
+      && window.fajrSchedule.method === 'EGYPTIAN');
 
     const priorLatitude = await page.evaluate(() => window.fajrSchedule.latitude);
     await page.evaluate(() => { window.useLastKnownPosition = true; });
@@ -216,14 +217,17 @@ test('Android schedules Fajr from approximate location and keeps manual selectio
     await dialog.getByRole('searchbox').fill('Eindhoven, Netherlands');
     await dialog.getByRole('button', {name:/Eindhoven · North Brabant/}).click();
     await page.waitForFunction(() => window.fajrSchedule.latitude === 51.44083 && window.fajrSchedule.timeZone === 'Europe/Amsterdam');
-    await page.locator('#calc-method-select').selectOption('MWL');
-    await page.waitForFunction(() => window.fajrSchedule.method === 'MWL');
+    await page.locator('#calc-method-select').selectOption('ISNA');
+    await page.waitForFunction(() => window.fajrSchedule.method === 'ISNA');
     await page.reload();
-    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.method === 'MWL' && window.fajrSchedule.longitude === 5.47778);
+    await page.waitForFunction(() => window.fajrSchedule?.enabled && window.fajrSchedule.method === 'ISNA' && window.fajrSchedule.longitude === 5.47778);
     await page.getByRole('button', { name: 'Change City' }).click();
     await dialog.getByRole('searchbox').fill('Leicester, UK');
     await dialog.getByRole('button', {name:/Leicester · England/}).click();
-    await page.waitForFunction(() => window.fajrSchedule.method === 'MWL' && window.fajrSchedule.timeZone === 'Europe/London' && window.fajrSchedule.latitude === 52.6386);
+    await page.waitForFunction(() => window.fajrSchedule.method === 'ISNA' && window.fajrSchedule.timeZone === 'Europe/London' && window.fajrSchedule.latitude === 52.6386);
+    await page.locator('#calc-method-select').selectOption('auto');
+    await page.waitForFunction(() => window.fajrSchedule.method === 'MWL');
+    await page.getByText('Suggested for your area · Muslim World League').waitFor();
     const nav = page.getByRole('navigation', { name: 'App screens' });
     await nav.getByRole('link', {name:'Call', exact:true}).click();
     await page.getByText('1 / 7', {exact:true}).waitFor();

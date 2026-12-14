@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { coordinateLocation, GLOBAL_CITIES, searchCities, shardsFor, validLocation } from '../data/cities';
-import { migrateCity } from './callState';
+import { applyLocationMethod, DEFAULT_SETTINGS, migrateCity } from './callState';
 import { getLocalDateParts, getNextFajrCallInfo } from './prayerTimes';
 import type { CalculationMethodId } from '../types/fajr';
 
@@ -74,4 +74,20 @@ test('shared Java/TS fixtures cover all methods, DST, travel, high latitudes and
     const local = getLocalDateParts(callTime, timeZone);
     assert.deepEqual([local.hour, local.minute, local.second], [+h,+m,+s]);
   }
+});
+
+test('automatic method follows the confirmed prayer location and manual selections stay pinned', () => {
+  const dubai = { id: 'dubai', name: 'Current area', country: '', latitude: 25.2, longitude: 55.3,
+    isGps: true, timeZone: 'Asia/Dubai', confirmed: true };
+  const cairo = { ...dubai, id: 'cairo', name: 'Cairo', country: 'Egypt',
+    isGps: false, timeZone: 'Africa/Cairo' };
+  const amsterdam = { ...dubai, id: 'amsterdam', name: 'Amsterdam', country: 'Netherlands',
+    isGps: false, timeZone: 'Europe/Amsterdam' };
+  const automatic = { ...DEFAULT_SETTINGS, methodMode: 'auto' as const };
+  assert.equal(applyLocationMethod(automatic, dubai).method, 'DUBAI_AWQAF');
+  assert.equal(applyLocationMethod(automatic, cairo).method, 'EGYPTIAN');
+  assert.equal(applyLocationMethod(automatic, amsterdam).method, 'MWL');
+  assert.equal(applyLocationMethod(automatic, { ...dubai, confirmed: false }).method, automatic.method);
+  const manual = { ...automatic, methodMode: 'manual' as const, method: 'ISNA' as const };
+  assert.equal(applyLocationMethod(manual, dubai).method, 'ISNA');
 });
